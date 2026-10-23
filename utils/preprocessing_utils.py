@@ -6,7 +6,7 @@ def aggregate_user_play_counts(plays: pd.DataFrame) -> pd.DataFrame:
     """ Aggregate each user's play counts per track. """
 
     required_cols = {'Username', 'Track'}
-    existing_cols = set(plays.columns) 
+    existing_cols = set(plays.columns)
     missing_cols = required_cols - existing_cols # check if the required columns exist
 
     if missing_cols:
@@ -22,8 +22,7 @@ def aggregate_user_play_counts(plays: pd.DataFrame) -> pd.DataFrame:
 
 
 def construct_matrix(play_counts):
-     """ Build the sparse user-track matrix. """
-
+    """ Build the sparse user-track matrix. """
     users = play_counts['Username'].unique()
     tracks = play_counts['Track'].unique()
     m = len(users)
@@ -31,7 +30,7 @@ def construct_matrix(play_counts):
 
     user_to_idx = {user: i for i, user in enumerate(users)} # map each user and track to a numerical id
     track_to_idx = {track: i for i, track in enumerate(tracks)}
-    
+
 
     rows = play_counts['Username'].map(user_to_idx).to_numpy()
     cols = play_counts['Track'].map(track_to_idx).to_numpy()
@@ -40,4 +39,3 @@ def construct_matrix(play_counts):
     matrix = coo_matrix((entries, (rows, cols)), shape = (m, n), dtype = np.float32).tocsr()
 
     return matrix, user_to_idx, track_to_idx
-
