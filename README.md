@@ -63,6 +63,32 @@ python3 daya_prep.py
 python3 baselines.py
 ```
 
+6. Train the SGD matrix factorization model and compare it to the most-played baseline:
+
+```
+python3 sgd.py
+```
+
 ### Optimization Method
 
+Since play counts are implicit feedback, `sgd.py` fits a binary preference weighted by a confidence score, following Hu, Koren & Volinsky (2008). For user u and track i the model predicts b_i + p_u^T q_i and minimizes
+
+```
+sum_(u, i) c_ui (r_ui - b_i - p_u^T q_i)^2 + reg (||p_u||^2 + ||q_i||^2 + b_i^2)
+```
+
+Played tracks have r_ui = 1 and c_ui = 1 + alpha log(1 + play count). A missing entry isn't evidence of dislike, so unplayed tracks get r_ui = 0 with the lowest confidence, c_ui = 1. Each epoch visits every played entry once in random order and samples 4 unplayed tracks per played entry, taking one gradient step per entry. To change how preference is measured, edit `confidence_from_counts`.
+
 ### Evaluation
+
+We hold out 20% of each user's tracks for testing and 10% of the remainder for validation. Validation NDCG@10 drives early stopping and hyperparameter choice. Recall@k and NDCG@k are computed on tracks the user hasn't already played in training. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them.
+
+Mean over 5 random splits (`Recall@k` divides by min(k, # of held-out tracks)):
+
+| Method | Recall@10 | NDCG@10 |
+| --- | --- | --- |
+| Random | 0.020 | 0.017 |
+| Most-played | 0.369 | 0.384 |
+| SGD matrix factorization | 0.680 | 0.688 |
+
+The current dataset has only 11 users, so each user moves these metrics by a noticeable amount.
