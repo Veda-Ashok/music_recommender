@@ -110,3 +110,13 @@ Training loss falls steadily, while validation NDCG peaks and then declines as t
 ![Training curves](figures/training_curves.png)
 
 ![Model comparison](figures/model_comparison.png)
+
+To watch SGD itself, render an animation of one training run (about 40 seconds):
+
+```
+python3 visualize.py --animate
+```
+
+The left panel shows one user and a sample of tracks in factor space, snapshotted 6 times per epoch. Since a prediction is b_i + p_u^T q_i, the x-axis is the user's final factor direction, so tracks further right are favored for that user. Each update pulls the user and a played track together, or pushes a sampled unplayed track away. Over the epochs the user's played tracks (orange) gather around the user. The right panel shows the loss falling. It drops in steps because each entry is revisited only once per epoch.
+
+![SGD training animation](figures/sgd_training.gif)
