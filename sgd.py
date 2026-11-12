@@ -89,16 +89,19 @@ class MatrixFactorizationSGD:
 
         best_ndcg, best_params, stale_epochs = -np.inf, None, 0
         lr = self.learning_rate
+        self.history = [] # per-epoch loss and val metrics, for plotting
 
         for epoch in range(n_epochs):
             loss = self._run_epoch(rows, cols, confidences, seen, lr)
             lr *= self.lr_decay
 
             if val is None:
+                self.history.append({'epoch': epoch + 1, 'loss': loss})
                 print(f"Epoch {epoch + 1}: loss {loss:.4f}")
                 continue
 
             recall, ndcg = ranking_metrics(self.predict(), train, val, k)
+            self.history.append({'epoch': epoch + 1, 'loss': loss, 'val_recall': recall, 'val_ndcg': ndcg})
             print(f"Epoch {epoch + 1}: loss {loss:.4f}, val Recall@{k} {recall:.4f}, val NDCG@{k} {ndcg:.4f}")
 
             if ndcg > best_ndcg:

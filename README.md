@@ -87,8 +87,26 @@ Mean over 5 random splits (`Recall@k` divides by min(k, # of held-out tracks)):
 
 | Method | Recall@10 | NDCG@10 |
 | --- | --- | --- |
-| Random | 0.020 | 0.017 |
-| Most-played | 0.369 | 0.384 |
-| SGD matrix factorization | 0.680 | 0.688 |
+| Random | 0.035 | 0.034 |
+| Most-played | 0.325 | 0.349 |
+| SGD matrix factorization | 0.762 | 0.773 |
 
 The current dataset has only 11 users, so each user moves these metrics by a noticeable amount.
+
+### Visualization
+
+Regenerate the figures in `figures/` (this retrains the model on each split, about 2 minutes):
+
+```
+python3 visualize.py
+```
+
+A track is identified by its (artist, title) pair. Keying on the title alone merged unrelated songs, such as 46 different artists' "Intro":
+
+![Titles shared by the most artists](figures/merged_titles.png)
+
+Training loss falls steadily, while validation NDCG peaks and then declines as the model overfits, so we keep the best epoch:
+
+![Training curves](figures/training_curves.png)
+
+![Model comparison](figures/model_comparison.png)
