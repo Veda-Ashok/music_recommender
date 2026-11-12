@@ -54,15 +54,15 @@ class MatrixFactorizationSGD:
 
         return confidence * error ** 2
 
-    def _run_epoch(self, rows, cols, confidences, seen, lr):
+    def _run_epoch(self, rows, cols, confidences, seen, lr, on_progress = None, progress_every = 1000):
         """ Visit every observed entry once in random order, with sampled negatives after each. """
 
         n_tracks = self.track_factors.shape[0]
         n_negatives = self.negatives_per_positive
         negatives = self.rng.integers(n_tracks, size = (len(rows), n_negatives))
-        total_loss = 0.0
+        total_loss, chunk_start = 0.0, 0.0
 
-        for idx in self.rng.permutation(len(rows)):
+        for step, idx in enumerate(self.rng.permutation(len(rows)), start = 1):
             user = rows[idx]
             total_loss += self._step(user, cols[idx], 1.0, confidences[idx], lr)
 
@@ -71,10 +71,17 @@ class MatrixFactorizationSGD:
                     track = self.rng.integers(n_tracks)
                 total_loss += self._step(user, track, 0.0, 1.0, lr)
 
+            if on_progress is not None and step % progress_every == 0:
+                on_progress(self, (total_loss - chunk_start) / (progress_every * (1 + n_negatives)))
+                chunk_start = total_loss
+
         return total_loss / (len(rows) * (1 + n_negatives))
 
-    def fit(self, train, n_epochs = 30, val = None, k = 10, patience = 5):
-        """ Train on a sparse user-track matrix, stopping early if a val matrix is given and NDCG@k stops improving. """
+    def fit(self, train, n_epochs = 30, val = None, k = 10, patience = 5, on_progress = None, progress_every = 1000):
+        """
+        Train on a sparse user-track matrix, stopping early if a val matrix is given and NDCG@k stops improving.
+        If given, on_progress(model, mean loss) is called every progress_every observed entries, e.g. to animate training.
+        """
 
         m, n = train.shape
         scale = 0.1 / np.sqrt(self.n_factors)
@@ -92,7 +99,7 @@ class MatrixFactorizationSGD:
         self.history = [] # per-epoch loss and val metrics, for plotting
 
         for epoch in range(n_epochs):
-            loss = self._run_epoch(rows, cols, confidences, seen, lr)
+            loss = self._run_epoch(rows, cols, confidences, seen, lr, on_progress, progress_every)
             lr *= self.lr_decay
 
             if val is None:

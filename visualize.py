@@ -5,6 +5,7 @@ This module plots the data pipeline and the SGD recommender's results, saving ea
    tracks were keyed by (artist, title)
 2. training_curves.png: SGD training loss and validation NDCG@10 per epoch
 3. model_comparison.png: test Recall@10 and NDCG@10 for each method, over several random splits
+4. sgd_training.gif (with --animate): users and tracks moving in factor space as SGD trains
 """
 import argparse
 import numpy as np
@@ -131,12 +132,123 @@ def plot_model_comparison(results, k = 10):
     return fig
 
 
+def record_sgd_training(matrix, frames_per_epoch = 6, n_other_tracks = 1500, seed = 0):
+    """
+    Train once, snapshotting factors several times per epoch. Returns the snapshots plus which user and tracks to draw:
+    a mid-activity user, a sample of the tracks they played in train, their held-out test tracks, and other tracks.
+    """
+
+    rng = np.random.default_rng(seed)
+    train_val, test = split_holdout(matrix, holdout_frac = 0.2, seed = seed)
+    train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100)
+
+    user = int(np.argsort(np.diff(train.indptr))[train.shape[0] // 2])
+    played = rng.choice(train[user].indices, min(400, train[user].nnz), replace = False)
+    held_out = rng.choice(test[user].indices, min(150, test[user].nnz), replace = False)
+    not_played = np.setdiff1d(np.arange(matrix.shape[1]), matrix[user].indices)
+    others = rng.choice(not_played, n_other_tracks, replace = False)
+    groups = {'Played (train)': played, 'Held out (test)': held_out, 'Not played': others}
+    shown = np.concatenate(list(groups.values()))
+
+    snapshots = []
+    def snapshot(model, loss):
+        snapshots.append({'users': model.user_factors.copy(), 'tracks': model.track_factors[shown].copy(), 'loss': loss})
+
+    model = MatrixFactorizationSGD(seed = seed)
+    model.fit(train, val = val, on_progress = snapshot, progress_every = train.nnz // frames_per_epoch)
+
+    return snapshots, user, groups, frames_per_epoch
+
+
+def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
+    """
+    Animate the factors moving during SGD. The predicted preference is b_i + p_u^T q_i, so we project onto the
+    final direction of p_u (x: how much the factors alone favor a track for this user) and the main remaining spread (y).
+    """
+
+    from matplotlib.animation import FuncAnimation
+
+    final = snapshots[-1]
+    x_axis = final['users'][user] / np.linalg.norm(final['users'][user])
+    residual = final['tracks'] - np.outer(final['tracks'] @ x_axis, x_axis)
+    y_axis = np.linalg.svd(residual - residual.mean(axis = 0), full_matrices = False)[2][0]
+    project = lambda factors: np.column_stack([factors @ x_axis, factors @ y_axis])
+
+    track_xy = [project(s['tracks']) for s in snapshots]
+    lo, hi = np.percentile(track_xy[-1], 1, axis = 0), np.percentile(track_xy[-1], 99, axis = 0)
+    pad = (hi - lo) * 0.08
+
+    # user vectors grow much longer than track vectors; only their direction matters for ranking, so shrink them
+    user_scale = 0.9 * hi[0] / np.abs(project(final['users'])).max()
+    user_xy = [project(s['users']) * user_scale for s in snapshots]
+
+    bounds = np.cumsum([0] + [len(g) for g in groups.values()])
+    styles = [(METHOD_COLORS['Most-played'], 10, 0.8), (METHOD_COLORS['Random'], 14, 0.9), ('#c3c2b7', 6, 0.5)]
+    steps = np.arange(1, len(snapshots) + 1) / frames_per_epoch
+    losses = [s['loss'] for s in snapshots]
+
+    fig, (space_ax, loss_ax) = plt.subplots(1, 2, figsize = (12, 5.4), gridspec_kw = {'width_ratios': [1.25, 1]})
+    space_ax.set_xlim(lo[0] - pad[0], hi[0] + pad[0])
+    space_ax.set_ylim(lo[1] - pad[1], hi[1] + pad[1])
+    space_ax.set_xlabel('Along the user\'s final factor direction (higher = more recommended)')
+    space_ax.set_ylabel('Main remaining direction')
+    space_ax.set_title(f"Users and tracks in factor space (users drawn at 1/{1 / user_scale:.0f} scale)", loc = 'left')
+    space_ax.axvline(0, color = TEXT_SECONDARY, linewidth = 0.8)
+
+    # draw gray tracks first so the colored groups sit on top
+    track_dots = [None] * len(styles)
+    for g in reversed(range(len(styles))):
+        color, size, alpha = styles[g]
+        track_dots[g] = space_ax.scatter([], [], s = size, color = color, alpha = alpha, linewidths = 0, label = list(groups)[g])
+    others_dot = space_ax.scatter([], [], s = 30, color = METHOD_COLORS['SGD MF'], alpha = 0.4, linewidths = 0, label = 'Other users')
+    user_dot = space_ax.scatter([], [], s = 120, color = METHOD_COLORS['SGD MF'], edgecolors = SURFACE, linewidths = 2,
+                                zorder = 5, label = 'This user')
+    handles, labels = space_ax.get_legend_handles_labels()
+    order = [labels.index(name) for name in ['This user', 'Other users', *groups]]
+    space_ax.legend([handles[i] for i in order], [labels[i] for i in order], loc = 'upper center', fontsize = 8,
+                    frameon = False, markerscale = 1.5, ncol = 5, bbox_to_anchor = (0.5, -0.16))
+
+    loss_ax.set_xlim(0, steps[-1])
+    loss_ax.set_ylim(0, max(losses) * 1.1)
+    loss_ax.set_xlabel('Epoch')
+    loss_ax.set_title('Loss over the last batch of updates', loc = 'left')
+    loss_line, = loss_ax.plot([], [], color = METHOD_COLORS['SGD MF'], linewidth = 2)
+    loss_dot = loss_ax.scatter([], [], s = 30, color = METHOD_COLORS['SGD MF'], zorder = 3)
+    title = fig.suptitle('', x = 0.01, ha = 'left', fontweight = 'bold')
+    fig.tight_layout(rect = (0, 0, 1, 0.94))
+
+    def draw(frame):
+        for g, dots in enumerate(track_dots):
+            dots.set_offsets(track_xy[frame][bounds[g]:bounds[g + 1]])
+        users = user_xy[frame]
+        others_dot.set_offsets(np.delete(users, user, axis = 0))
+        user_dot.set_offsets(users[[user]])
+        loss_line.set_data(steps[:frame + 1], losses[:frame + 1])
+        loss_dot.set_offsets([[steps[frame], losses[frame]]])
+        title.set_text(f"SGD, epoch {steps[frame]:.1f}: each step pulls a user toward a played track "
+                       f"or pushes it from a sampled unplayed one")
+        return track_dots + [others_dot, user_dot, loss_line, loss_dot, title]
+
+    # hold the last frame so the end state is readable before the GIF loops
+    frames = list(range(len(snapshots))) + [len(snapshots) - 1] * 12
+
+    return FuncAnimation(fig, draw, frames = frames, blit = False)
+
+
 def main():
     parser = argparse.ArgumentParser(description = __doc__.split('\n')[1])
     parser.add_argument('--seeds', type = int, default = 5, help = 'number of random splits to evaluate')
+    parser.add_argument('--animate', action = 'store_true', help = 'only save the SGD training animation')
     args = parser.parse_args()
 
     FIGURES_PATH.mkdir(parents = True, exist_ok = True)
+
+    if args.animate:
+        from matplotlib.animation import PillowWriter
+        animation = animate_sgd_training(*record_sgd_training(load_npz(MATRIX_PATH)))
+        animation.save(FIGURES_PATH / 'sgd_training.gif', writer = PillowWriter(fps = 6), dpi = 80)
+        print(f"Saved {FIGURES_PATH / 'sgd_training.gif'}")
+        return
 
     figures = {'merged_titles.png': plot_merged_titles(pd.read_csv(RAW_DATA_PATH))}
     results, history = evaluate_over_seeds(load_npz(MATRIX_PATH), n_seeds = args.seeds)
