@@ -34,8 +34,9 @@ def main():
     with open(OUTPUT_PATH/'user_to_idx.json', 'w') as f:
         json.dump({str(i): int(j) for i, j in user_to_idx.items()}, f)
 
+    # track keys are (artist, title) pairs, which JSON can't use as keys, so store them as records
     with open(OUTPUT_PATH/'track_to_idx.json', 'w') as f:
-        json.dump({str(i): int(j) for i, j in track_to_idx.items()}, f)
+        json.dump([{'artist': artist, 'track': track, 'idx': int(j)} for (artist, track), j in track_to_idx.items()], f)
 
     agg_play_counts.to_csv(OUTPUT_PATH/'agg_play_counts.csv', index = False)
 
