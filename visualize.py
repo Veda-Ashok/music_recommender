@@ -63,16 +63,16 @@ def plot_training_curves(history):
     """ Loss and validation NDCG side by side, since they have different scales. """
 
     epochs = [h['epoch'] for h in history]
-    best = max(history, key = lambda h: h['val_ndcg'])
+    kept = history[-1]
 
     fig, (loss_ax, ndcg_ax) = plt.subplots(1, 2, figsize = (10, 4))
-    loss_ax.plot(epochs, [h['loss'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 2, marker = 'o', markersize = 4)
-    loss_ax.set_title('Training loss (sampled weighted squared error)', loc = 'left')
+    loss_ax.plot(epochs, [h['loss'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 1.5)
+    loss_ax.set_title('Training loss (Hu et al. weighted loss over all pairs)', loc = 'left')
     loss_ax.set_xlabel('Epoch')
 
-    ndcg_ax.plot(epochs, [h['val_ndcg'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 2, marker = 'o', markersize = 4)
-    ndcg_ax.axvline(best['epoch'], color = TEXT_SECONDARY, linestyle = '--', linewidth = 1)
-    ndcg_ax.annotate(f"kept epoch {best['epoch']}", (best['epoch'], best['val_ndcg']), xytext = (6, 6),
+    ndcg_ax.plot(epochs, [h['val_ndcg'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 1.5)
+    ndcg_ax.axvline(kept['epoch'], color = TEXT_SECONDARY, linestyle = '--', linewidth = 1)
+    ndcg_ax.annotate(f"kept epoch {kept['epoch']}", (kept['epoch'], kept['val_ndcg']), xytext = (-6, 6), ha = 'right',
                      textcoords = 'offset points', color = TEXT_SECONDARY, fontsize = 9)
     ndcg_ax.set_title('Validation NDCG@10', loc = 'left')
     ndcg_ax.set_xlabel('Epoch')
@@ -132,7 +132,7 @@ def plot_model_comparison(results, k = 10):
     return fig
 
 
-def record_sgd_training(matrix, frames_per_epoch = 6, n_other_tracks = 1500, seed = 0):
+def record_sgd_training(matrix, epochs_per_frame = 3, n_other_tracks = 1500, seed = 0):
     """
     Train once, snapshotting factors several times per epoch. Returns the snapshots plus which user and tracks to draw:
     a mid-activity user, a sample of the tracks they played in train, their held-out test tracks, and other tracks.
@@ -155,12 +155,12 @@ def record_sgd_training(matrix, frames_per_epoch = 6, n_other_tracks = 1500, see
         snapshots.append({'users': model.user_factors.copy(), 'tracks': model.track_factors[shown].copy(), 'loss': loss})
 
     model = MatrixFactorizationSGD(seed = seed)
-    model.fit(train, val = val, on_progress = snapshot, progress_every = train.nnz // frames_per_epoch)
+    model.fit(train, val = val, on_progress = snapshot, progress_every = train.shape[0] * epochs_per_frame)
 
-    return snapshots, user, groups, frames_per_epoch
+    return snapshots, user, groups, epochs_per_frame
 
 
-def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
+def animate_sgd_training(snapshots, user, groups, epochs_per_frame):
     """
     Animate the factors moving during SGD. The predicted preference is b_i + p_u^T q_i, so we project onto the
     final direction of p_u (x: how much the factors alone favor a track for this user) and the main remaining spread (y).
@@ -184,7 +184,7 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
 
     bounds = np.cumsum([0] + [len(g) for g in groups.values()])
     styles = [(METHOD_COLORS['Most-played'], 10, 0.8), (METHOD_COLORS['Random'], 14, 0.9), ('#c3c2b7', 6, 0.5)]
-    steps = np.arange(1, len(snapshots) + 1) / frames_per_epoch
+    steps = np.arange(1, len(snapshots) + 1) * epochs_per_frame
     losses = [s['loss'] for s in snapshots]
 
     fig, (space_ax, loss_ax) = plt.subplots(1, 2, figsize = (12, 5.4), gridspec_kw = {'width_ratios': [1.25, 1]})
@@ -211,7 +211,7 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
     loss_ax.set_xlim(0, steps[-1])
     loss_ax.set_ylim(0, max(losses) * 1.1)
     loss_ax.set_xlabel('Epoch')
-    loss_ax.set_title('Loss over the last batch of updates', loc = 'left')
+    loss_ax.set_title('Full training loss', loc = 'left')
     loss_line, = loss_ax.plot([], [], color = METHOD_COLORS['SGD MF'], linewidth = 2)
     loss_dot = loss_ax.scatter([], [], s = 30, color = METHOD_COLORS['SGD MF'], zorder = 3)
     title = fig.suptitle('', x = 0.01, ha = 'left', fontweight = 'bold')
@@ -225,8 +225,8 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
         user_dot.set_offsets(users[[user]])
         loss_line.set_data(steps[:frame + 1], losses[:frame + 1])
         loss_dot.set_offsets([[steps[frame], losses[frame]]])
-        title.set_text(f"SGD, epoch {steps[frame]:.1f}: each step pulls a user toward a played track "
-                       f"or pushes it from a sampled unplayed one")
+        title.set_text(f"SGD, epoch {steps[frame]:.0f}: each step pulls a user toward its played tracks "
+                       f"and away from every unplayed one")
         return track_dots + [others_dot, user_dot, loss_line, loss_dot, title]
 
     # hold the last frame so the end state is readable before the GIF loops
