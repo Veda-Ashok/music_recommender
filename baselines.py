@@ -9,7 +9,7 @@ from utils.preprocessing_utils import aggregate_user_play_counts, construct_matr
 DATA_ROOT = Path(__file__).resolve().parent
 PROCESSED_DATA_PATH = DATA_ROOT / 'data' / 'processed' / 'agg_play_counts.csv'
 
-def recommend_most_played(play_counts, user_id, n = 10):
+def recommend_most_played(play_counts, track_to_idx, user_id, n = 10):
     """ Basic recommender using songs with most plays. """
 
     if n < 0:
@@ -19,16 +19,18 @@ def recommend_most_played(play_counts, user_id, n = 10):
 
     grouped_data = play_counts.groupby(['Artist', 'Track'])['play_count']
     total_per_track = grouped_data.sum()
-    most_played = total_per_track.sort_values(ascending = False)
+    track_order = sorted(track_to_idx, key = track_to_idx.get)
+    scores = total_per_track.reindex(pd.MultiIndex.from_tuples(track_order, names = ['Artist', 'Track']), fill_value = 0).sort_values(ascending = False)
+
     played_songs = set(play_counts.loc[play_counts['Username'] == user_id, ['Artist', 'Track']].itertuples(index = False, name = None))
     recommendations = []
-    for song in most_played.index:
+    for song in scores.index:
         if song not in played_songs:
             recommendations.append(song)
 
-    return recommendations[:n]
+    return recommendations[:n], scores
 
-def recommend_random(play_counts, user_id, n = 10, seed = None):
+def recommend_random(play_counts, track_to_idx, user_id, n = 10, seed = None):
     """ Random recommendations of songs the user has not yet played. """
 
     if n < 0:
@@ -38,25 +40,24 @@ def recommend_random(play_counts, user_id, n = 10, seed = None):
 
     rng = np.random.default_rng(seed)
 
-    all_songs = play_counts[['Artist', 'Track']].drop_duplicates()
+    track_order = sorted(track_to_idx, key = track_to_idx.get)
+
+    scores = pd.Series(rng.random(len(track_order)), index = pd.MultiIndex.from_tuples(track_order, names = ['Artist', 'Track']), name = 'random_score')
 
     played_songs = set(play_counts.loc[play_counts['Username'] == user_id, ['Artist', 'Track']].itertuples(index = False, name = None))
     unheard_songs = []
-    for artist, song in all_songs.itertuples(index = False, name = None):
-        if (artist, song) not in played_songs:
-            unheard_songs.append((artist, song))
+    for song in track_order:
+        if song not in played_songs:
+            unheard_songs.append(song)
     
     if len(unheard_songs) == 0:
-        return []
+        return [], scores
     
     n = min(n, len(unheard_songs)) # in case n is greater than number of unheard songs
 
-    recommended_idxs = rng.choice(len(unheard_songs), size = n, replace = False)
-    recommendations = []
-    for r in recommended_idxs:
-        recommendations.append(unheard_songs[r])
+    recommendations = sorted(unheard_songs, key = lambda x: scores.loc[x], reverse = True)[:n]
     
-    return recommendations
+    return recommendations, scores
 
 def compute_user_similarity(matrix, user_id):
     """ Helper function. COmputes cosine similarity between users. """
@@ -112,9 +113,10 @@ def recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n 
     
     if k < 1:
         raise ValueError('k must be positive...')
-    
+
     if n == 0:
-        return []
+        scores = pd.Series(np.zeros(matrix.shape[1]), index = pd.MultiIndex.from_tuples([track for track, i in sorted(track_to_idx.items(), key = lambda x: x[1])], names = ['Artist', 'Track']), name = 'knn_score')
+        return [], scores
 
     usr_trk_mat = matrix.copy()
 
@@ -130,7 +132,8 @@ def recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n 
     neighbor_idxs = find_k_nearest_neighbors(similarity_scores, user_idx, k)
 
     if len(neighbor_idxs) == 0:
-        return []
+        scores = pd.Series(np.zeros(matrix.shape[1]), index = pd.MultiIndex.from_tuples([track for track, i in sorted(track_to_idx.items(), key = lambda x: x[1])], names = ['Artist', 'Track']), name = 'knn_score')
+        return [], scores
 
     rec_scores = compute_recommendation_scores(usr_trk_mat, similarity_scores, neighbor_idxs)
 
@@ -139,30 +142,31 @@ def recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n 
 
     recommendation_idxs = np.argsort(rec_scores)[::-1][:n]
 
+    scores = pd.Series(rec_scores.copy(), index = pd.MultiIndex.from_tuples([track for track, i in sorted(track_to_idx.items(), key = lambda x: x[1])], names = ['Artist', 'Track']), name = 'knn_score')
+
     idx_to_track = {idx: track for track, idx in track_to_idx.items()}
 
     recommendations = []
     for i in recommendation_idxs:
-        if rec_scores[i] > 0:
-            recommendations.append(idx_to_track[i])
+        recommendations.append(idx_to_track[i]) # allow for zero-score tracks to be recommended?
 
-    return recommendations
+    return recommendations, scores
 
 def main():
     play_counts = pd.read_csv(PROCESSED_DATA_PATH)
     matrix, user_to_idx, track_to_idx = construct_matrix(play_counts)
 
-    most_played = recommend_most_played(play_counts, 'Babs_05', n = 5) # chose a user_id for now
-    random_recs = recommend_random(play_counts, 'Babs_05', n = 5)
-    neighbor_based_recs = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = False)
-    neighbor_based_bin_recs = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = True)
+    most_played, mp_scores = recommend_most_played(play_counts, track_to_idx, 'Babs_05', n = 5) # chose a user_id for now
+    random_recs, rand_scores = recommend_random(play_counts, track_to_idx, 'Babs_05', n = 5, seed = 42)
+    neighbor_based_recs, knn_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = False)
+    neighbor_based_bin_recs, knn_bin_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = True)
     
     print(f'\n{"=" * 55}')
     print(f'{"=" * 55}')
 
     print(f'Most Played:')
     for artist, song in most_played:
-        print(f'{artist:<35} | {song}')
+        print(f'{artist:<35} | {song}' )
     print()
     print(f'Random:')
     for artist, song in random_recs:
