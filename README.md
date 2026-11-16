@@ -85,21 +85,21 @@ Defaults (f = 8, alpha = 1, lambda = 30, learning rate 0.001, 300 epochs) were c
 
 ### Evaluation
 
-We hold out 20% of each user's tracks for testing and 10% of the remainder for validation. Validation NDCG@10 drives hyperparameter choice. With only 11 users it is too noisy for early stopping, so we keep the final epoch (`fit` still accepts `patience`). Recall@k and NDCG@k are computed on tracks the user hasn't already played in training. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them.
+We evaluate with 5-fold cross-validation (`kfold_splits`). Each user's played tracks are shuffled and dealt evenly across 5 folds. Each fold is the test set once, while the model trains on the other 4, so every played entry is tested exactly once and every user has about 20% of their tracks held out each time. Within each round, 10% of the training entries are held out as validation for the training curves. Validation NDCG@10 drives hyperparameter choice. With only 11 users it is too noisy for early stopping, so we keep the final epoch (`fit` still accepts `patience`). Recall@k and NDCG@k are computed on tracks the user hasn't already played in training. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them. Most of these are tracks only one user ever played, and they make up about 43% of entries.
 
-Mean over 5 random splits (`Recall@k` divides by min(k, # of held-out tracks)):
+Mean over 5 folds (`Recall@k` divides by min(k, # of held-out tracks)):
 
 | Method | Recall@10 | NDCG@10 |
 | --- | --- | --- |
-| Random | 0.035 | 0.034 |
-| Most-played | 0.325 | 0.349 |
-| SGD matrix factorization (Hu et al. loss) | 0.900 | 0.907 |
+| Random | 0.024 | 0.020 |
+| Most-played | 0.322 | 0.332 |
+| SGD matrix factorization (Hu et al. loss) | 0.885 | 0.886 |
 
 The current dataset has only 11 users, so each user moves these metrics by a noticeable amount.
 
 ### Visualization
 
-Regenerate the figures in `figures/` (this retrains the model on each split, about 20 seconds):
+Regenerate the figures in `figures/` (this retrains the model on each fold, about 40 seconds):
 
 ```
 python3 visualize.py

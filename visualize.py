@@ -4,7 +4,7 @@ This module plots the data pipeline and the SGD recommender's results, saving ea
 1. merged_titles.png: titles that more than one artist recorded, which were merged into one track before
    tracks were keyed by (artist, title)
 2. training_curves.png: SGD training loss and validation NDCG@10 per epoch
-3. model_comparison.png: test Recall@10 and NDCG@10 for each method, over several random splits
+3. model_comparison.png: test Recall@10 and NDCG@10 for each method, over k-fold cross-validation
 4. sgd_training.gif (with --animate): users and tracks moving in factor space as SGD trains
 """
 import argparse
@@ -17,7 +17,7 @@ from matplotlib.ticker import MaxNLocator
 from pathlib import Path
 from scipy.sparse import load_npz
 from sgd import MatrixFactorizationSGD, MATRIX_PATH
-from utils.evaluation_utils import split_holdout, popularity_scores, ranking_metrics
+from utils.evaluation_utils import split_holdout, kfold_splits, popularity_scores, ranking_metrics
 
 DATA_ROOT = Path(__file__).resolve().parent
 RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
@@ -84,20 +84,22 @@ def plot_training_curves(history):
     return fig
 
 
-def evaluate_over_seeds(matrix, n_seeds = 5, k = 10):
-    """ Test (Recall@k, NDCG@k) for each method on n_seeds random splits, and the first split's training history. """
+def evaluate_kfold(matrix, n_folds = 5, k = 10, seed = 0):
+    """
+    Test (Recall@k, NDCG@k) for each method on each of n_folds cross-validation folds, and the first fold's training
+    history. Within each fold, 10% of the training entries are held out as validation for the training curves.
+    """
 
     results = {method: [] for method in METHOD_COLORS}
     first_history = None
 
-    for seed in range(n_seeds):
-        train_val, test = split_holdout(matrix, holdout_frac = 0.2, seed = seed)
-        train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100)
-        print(f"Split {seed + 1}/{n_seeds}")
-        model = MatrixFactorizationSGD(seed = seed).fit(train, val = val, k = k)
+    for fold, (train_val, test) in enumerate(kfold_splits(matrix, n_folds, seed)):
+        train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100 + fold)
+        print(f"Fold {fold + 1}/{n_folds}")
+        model = MatrixFactorizationSGD(seed = seed + fold).fit(train, val = val, k = k)
         first_history = first_history or model.history
 
-        random_scores = np.random.default_rng(seed).random(matrix.shape)
+        random_scores = np.random.default_rng(seed + fold).random(matrix.shape)
         results['Random'].append(ranking_metrics(random_scores, train_val, test, k))
         results['Most-played'].append(ranking_metrics(popularity_scores(train_val), train_val, test, k))
         results['SGD MF'].append(ranking_metrics(model.predict(), train_val, test, k))
@@ -106,7 +108,7 @@ def evaluate_over_seeds(matrix, n_seeds = 5, k = 10):
 
 
 def plot_model_comparison(results, k = 10):
-    """ Mean of each metric per method as a bar, with each split as a dot so the spread is visible. """
+    """ Mean of each metric per method as a bar, with each fold as a dot so the spread is visible. """
 
     fig, axes = plt.subplots(1, 2, figsize = (10, 4), sharey = True)
     methods = list(results)
@@ -124,8 +126,8 @@ def plot_model_comparison(results, k = 10):
         ax.set_ylim(0, 1)
         ax.set_title(f'Test {name}', loc = 'left')
 
-    n_splits = len(results[methods[0]])
-    fig.suptitle(f"Bars are the mean over {n_splits} random splits; dots are individual splits",
+    n_folds = len(results[methods[0]])
+    fig.suptitle(f"Bars are the mean over {n_folds}-fold cross-validation; dots are individual folds",
                  x = 0.01, ha = 'left', fontsize = 9, color = TEXT_SECONDARY)
     fig.tight_layout()
 
@@ -237,7 +239,7 @@ def animate_sgd_training(snapshots, user, groups, epochs_per_frame):
 
 def main():
     parser = argparse.ArgumentParser(description = __doc__.split('\n')[1])
-    parser.add_argument('--seeds', type = int, default = 5, help = 'number of random splits to evaluate')
+    parser.add_argument('--folds', type = int, default = 5, help = 'number of cross-validation folds')
     parser.add_argument('--animate', action = 'store_true', help = 'only save the SGD training animation')
     args = parser.parse_args()
 
@@ -251,7 +253,7 @@ def main():
         return
 
     figures = {'merged_titles.png': plot_merged_titles(pd.read_csv(RAW_DATA_PATH))}
-    results, history = evaluate_over_seeds(load_npz(MATRIX_PATH), n_seeds = args.seeds)
+    results, history = evaluate_kfold(load_npz(MATRIX_PATH), n_folds = args.folds)
     figures['training_curves.png'] = plot_training_curves(history)
     figures['model_comparison.png'] = plot_model_comparison(results)
 
