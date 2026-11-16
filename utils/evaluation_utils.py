@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, coo_matrix
+from utils.preprocessing_utils import construct_matrix
+from baselines import recommend_most_played, recommend_random, recommend_by_similar_listener
 
 def split_holdout(matrix, holdout_frac = 0.2, seed = 0):
     """ Hold out a fraction of each user's tracks, returning (train, holdout) sparse matrices. """
@@ -53,8 +55,55 @@ def generate_split(play_counts, test_size = 0.2, seed = 42):
         test_data = pd.concat(test_split).reset_index(drop = True)
     else:
         test_data = pd.DataFrame(columns = play_counts.columns) # empty df
+    
+    tracks_in_train = pd.MultiIndex.from_frame(train_data[['Artist', 'Track']]).unique() # unique teacks in training
+    tracks_in_test = pd.MultiIndex.from_frame(test_data[['Artist', 'Track']])
+
+    test_data = test_data.loc[tracks_in_test.isin(tracks_in_train)].reset_index(drop = True)
+
+    train_matrix, user_to_idx, track_to_idx = construct_matrix(train_data)
+    rows = test_data['Username'].map(user_to_idx).to_numpy()
+    track_keys = pd.MultiIndex.from_frame(test_data[['Artist', 'Track']])
+    cols = track_keys.map(track_to_idx).to_numpy()
+    entries = test_data['play_count'].to_numpy(dtype = np.float32)
+
+    holdout_mat = coo_matrix(
+        (entries, (rows, cols)),
+        shape = train_matrix.shape,
+        dtype = np.float32
+    ).tocsr()
         
-    return train_data, test_data
+    return train_matrix, holdout_mat, user_to_idx, track_to_idx # this got a little messy. Might want to clean this up to not need both the dataframe and the matrix
+
+def get_baseline_scores(matrix, user_to_idx, track_to_idx):
+    """ Construcs score matrices for all users for each baseline. """
+
+    n, m = matrix.shape
+    pop_scores = popularity_scores(matrix)
+    random_scores = np.zeros((n, m))
+    knn_scores = np.zeros((n, m))
+    knn_bin_scores = np.zeros((n, m))
+
+    users = sorted(user_to_idx, key = user_to_idx.get)
+
+    for user in users:
+        i = user_to_idx[user]
+        
+        _, rand_scores = recommend_random(matrix, user_to_idx, track_to_idx, user, seed = 42 + i) # add i for each user's rec to be random, but also reproducible
+        random_scores[i] = rand_scores
+
+        _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = False)
+        knn_scores[i] = knn
+
+        _, knn_bin = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = True)
+        knn_bin_scores[i] = knn_bin
+
+    return{
+        'Most Played' : pop_scores,
+        'Random' : random_scores,
+        'KNN' : knn_scores,
+        'KNN Binary' : knn_bin_scores
+    }
 
 
 def ranking_metrics(scores, train, holdout, k = 10):
