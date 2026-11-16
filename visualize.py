@@ -4,7 +4,7 @@ This module plots the data pipeline and the SGD recommender's results, saving ea
 1. merged_titles.png: titles that more than one artist recorded, which were merged into one track before
    tracks were keyed by (artist, title)
 2. training_curves.png: SGD training loss and validation NDCG@10 per epoch
-3. model_comparison.png: test Recall@10 and NDCG@10 for each method, over several random splits
+3. model_comparison.png: test Recall@10 and NDCG@10 for each method, over k-fold cross-validation
 4. sgd_training.gif (with --animate): users and tracks moving in factor space as SGD trains
 """
 import argparse
@@ -17,7 +17,7 @@ from matplotlib.ticker import MaxNLocator
 from pathlib import Path
 from scipy.sparse import load_npz
 from sgd import MatrixFactorizationSGD, MATRIX_PATH
-from utils.evaluation_utils import split_holdout, popularity_scores, ranking_metrics
+from utils.evaluation_utils import split_holdout, kfold_splits, popularity_scores, ranking_metrics
 
 DATA_ROOT = Path(__file__).resolve().parent
 RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
@@ -63,16 +63,16 @@ def plot_training_curves(history):
     """ Loss and validation NDCG side by side, since they have different scales. """
 
     epochs = [h['epoch'] for h in history]
-    best = max(history, key = lambda h: h['val_ndcg'])
+    kept = history[-1]
 
     fig, (loss_ax, ndcg_ax) = plt.subplots(1, 2, figsize = (10, 4))
-    loss_ax.plot(epochs, [h['loss'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 2, marker = 'o', markersize = 4)
-    loss_ax.set_title('Training loss (sampled weighted squared error)', loc = 'left')
+    loss_ax.plot(epochs, [h['loss'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 1.5)
+    loss_ax.set_title('Training loss (Hu et al. weighted loss over all pairs)', loc = 'left')
     loss_ax.set_xlabel('Epoch')
 
-    ndcg_ax.plot(epochs, [h['val_ndcg'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 2, marker = 'o', markersize = 4)
-    ndcg_ax.axvline(best['epoch'], color = TEXT_SECONDARY, linestyle = '--', linewidth = 1)
-    ndcg_ax.annotate(f"kept epoch {best['epoch']}", (best['epoch'], best['val_ndcg']), xytext = (6, 6),
+    ndcg_ax.plot(epochs, [h['val_ndcg'] for h in history], color = METHOD_COLORS['SGD MF'], linewidth = 1.5)
+    ndcg_ax.axvline(kept['epoch'], color = TEXT_SECONDARY, linestyle = '--', linewidth = 1)
+    ndcg_ax.annotate(f"kept epoch {kept['epoch']}", (kept['epoch'], kept['val_ndcg']), xytext = (-6, 6), ha = 'right',
                      textcoords = 'offset points', color = TEXT_SECONDARY, fontsize = 9)
     ndcg_ax.set_title('Validation NDCG@10', loc = 'left')
     ndcg_ax.set_xlabel('Epoch')
@@ -84,20 +84,22 @@ def plot_training_curves(history):
     return fig
 
 
-def evaluate_over_seeds(matrix, n_seeds = 5, k = 10):
-    """ Test (Recall@k, NDCG@k) for each method on n_seeds random splits, and the first split's training history. """
+def evaluate_kfold(matrix, n_folds = 5, k = 10, seed = 0):
+    """
+    Test (Recall@k, NDCG@k) for each method on each of n_folds cross-validation folds, and the first fold's training
+    history. Within each fold, 10% of the training entries are held out as validation for the training curves.
+    """
 
     results = {method: [] for method in METHOD_COLORS}
     first_history = None
 
-    for seed in range(n_seeds):
-        train_val, test = split_holdout(matrix, holdout_frac = 0.2, seed = seed)
-        train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100)
-        print(f"Split {seed + 1}/{n_seeds}")
-        model = MatrixFactorizationSGD(seed = seed).fit(train, val = val, k = k)
+    for fold, (train_val, test) in enumerate(kfold_splits(matrix, n_folds, seed)):
+        train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100 + fold)
+        print(f"Fold {fold + 1}/{n_folds}")
+        model = MatrixFactorizationSGD(seed = seed + fold).fit(train, val = val, k = k)
         first_history = first_history or model.history
 
-        random_scores = np.random.default_rng(seed).random(matrix.shape)
+        random_scores = np.random.default_rng(seed + fold).random(matrix.shape)
         results['Random'].append(ranking_metrics(random_scores, train_val, test, k))
         results['Most-played'].append(ranking_metrics(popularity_scores(train_val), train_val, test, k))
         results['SGD MF'].append(ranking_metrics(model.predict(), train_val, test, k))
@@ -106,7 +108,7 @@ def evaluate_over_seeds(matrix, n_seeds = 5, k = 10):
 
 
 def plot_model_comparison(results, k = 10):
-    """ Mean of each metric per method as a bar, with each split as a dot so the spread is visible. """
+    """ Mean of each metric per method as a bar, with each fold as a dot so the spread is visible. """
 
     fig, axes = plt.subplots(1, 2, figsize = (10, 4), sharey = True)
     methods = list(results)
@@ -124,15 +126,15 @@ def plot_model_comparison(results, k = 10):
         ax.set_ylim(0, 1)
         ax.set_title(f'Test {name}', loc = 'left')
 
-    n_splits = len(results[methods[0]])
-    fig.suptitle(f"Bars are the mean over {n_splits} random splits; dots are individual splits",
+    n_folds = len(results[methods[0]])
+    fig.suptitle(f"Bars are the mean over {n_folds}-fold cross-validation; dots are individual folds",
                  x = 0.01, ha = 'left', fontsize = 9, color = TEXT_SECONDARY)
     fig.tight_layout()
 
     return fig
 
 
-def record_sgd_training(matrix, frames_per_epoch = 6, n_other_tracks = 1500, seed = 0):
+def record_sgd_training(matrix, epochs_per_frame = 3, n_other_tracks = 1500, seed = 0):
     """
     Train once, snapshotting factors several times per epoch. Returns the snapshots plus which user and tracks to draw:
     a mid-activity user, a sample of the tracks they played in train, their held-out test tracks, and other tracks.
@@ -155,12 +157,12 @@ def record_sgd_training(matrix, frames_per_epoch = 6, n_other_tracks = 1500, see
         snapshots.append({'users': model.user_factors.copy(), 'tracks': model.track_factors[shown].copy(), 'loss': loss})
 
     model = MatrixFactorizationSGD(seed = seed)
-    model.fit(train, val = val, on_progress = snapshot, progress_every = train.nnz // frames_per_epoch)
+    model.fit(train, val = val, on_progress = snapshot, progress_every = train.shape[0] * epochs_per_frame)
 
-    return snapshots, user, groups, frames_per_epoch
+    return snapshots, user, groups, epochs_per_frame
 
 
-def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
+def animate_sgd_training(snapshots, user, groups, epochs_per_frame):
     """
     Animate the factors moving during SGD. The predicted preference is b_i + p_u^T q_i, so we project onto the
     final direction of p_u (x: how much the factors alone favor a track for this user) and the main remaining spread (y).
@@ -184,7 +186,7 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
 
     bounds = np.cumsum([0] + [len(g) for g in groups.values()])
     styles = [(METHOD_COLORS['Most-played'], 10, 0.8), (METHOD_COLORS['Random'], 14, 0.9), ('#c3c2b7', 6, 0.5)]
-    steps = np.arange(1, len(snapshots) + 1) / frames_per_epoch
+    steps = np.arange(1, len(snapshots) + 1) * epochs_per_frame
     losses = [s['loss'] for s in snapshots]
 
     fig, (space_ax, loss_ax) = plt.subplots(1, 2, figsize = (12, 5.4), gridspec_kw = {'width_ratios': [1.25, 1]})
@@ -211,7 +213,7 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
     loss_ax.set_xlim(0, steps[-1])
     loss_ax.set_ylim(0, max(losses) * 1.1)
     loss_ax.set_xlabel('Epoch')
-    loss_ax.set_title('Loss over the last batch of updates', loc = 'left')
+    loss_ax.set_title('Full training loss', loc = 'left')
     loss_line, = loss_ax.plot([], [], color = METHOD_COLORS['SGD MF'], linewidth = 2)
     loss_dot = loss_ax.scatter([], [], s = 30, color = METHOD_COLORS['SGD MF'], zorder = 3)
     title = fig.suptitle('', x = 0.01, ha = 'left', fontweight = 'bold')
@@ -225,8 +227,8 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
         user_dot.set_offsets(users[[user]])
         loss_line.set_data(steps[:frame + 1], losses[:frame + 1])
         loss_dot.set_offsets([[steps[frame], losses[frame]]])
-        title.set_text(f"SGD, epoch {steps[frame]:.1f}: each step pulls a user toward a played track "
-                       f"or pushes it from a sampled unplayed one")
+        title.set_text(f"SGD, epoch {steps[frame]:.0f}: each step pulls a user toward its played tracks "
+                       f"and away from every unplayed one")
         return track_dots + [others_dot, user_dot, loss_line, loss_dot, title]
 
     # hold the last frame so the end state is readable before the GIF loops
@@ -237,7 +239,7 @@ def animate_sgd_training(snapshots, user, groups, frames_per_epoch):
 
 def main():
     parser = argparse.ArgumentParser(description = __doc__.split('\n')[1])
-    parser.add_argument('--seeds', type = int, default = 5, help = 'number of random splits to evaluate')
+    parser.add_argument('--folds', type = int, default = 5, help = 'number of cross-validation folds')
     parser.add_argument('--animate', action = 'store_true', help = 'only save the SGD training animation')
     args = parser.parse_args()
 
@@ -251,7 +253,7 @@ def main():
         return
 
     figures = {'merged_titles.png': plot_merged_titles(pd.read_csv(RAW_DATA_PATH))}
-    results, history = evaluate_over_seeds(load_npz(MATRIX_PATH), n_seeds = args.seeds)
+    results, history = evaluate_kfold(load_npz(MATRIX_PATH), n_folds = args.folds)
     figures['training_curves.png'] = plot_training_curves(history)
     figures['model_comparison.png'] = plot_model_comparison(results)
 
