@@ -59,10 +59,10 @@ def recommend_random(matrix, user_to_idx, track_to_idx, user_id, n = 10, seed = 
 
     return recommendations, scores
 
-def compute_user_similarity(matrix, user_id):
+def compute_user_similarity(matrix, user_idx):
     """ Helper function. COmputes cosine similarity between users. """
 
-    user_vec = matrix[user_id]
+    user_vec = matrix[user_idx]
     user_norm = np.sqrt(user_vec.multiply(user_vec).sum())
 
     if user_norm == 0:
@@ -77,7 +77,7 @@ def compute_user_similarity(matrix, user_id):
 
     similarity_scores = dot_prods / denom
 
-    similarity_scores[user_id] = -1.0  # exclude similarity to self
+    similarity_scores[user_idx] = -1.0  # exclude similarity to self
 
     return similarity_scores
 
