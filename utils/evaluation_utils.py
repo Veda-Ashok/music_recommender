@@ -40,8 +40,11 @@ def kfold_splits(matrix, n_folds = 5, seed = 0):
     folds = np.empty(coo.nnz, dtype = int)
     for user in range(csr.shape[0]):
         start, end = csr.indptr[user], csr.indptr[user + 1]
+        num_items = end - start
+        if num_items == 0: # in case a user has no tracks
+            continue 
         # shuffle the user's tracks and deal them out round robin, starting at a random fold so remainders even out
-        folds[start:end] = (rng.permutation(end - start) + rng.integers(n_folds)) % n_folds
+        folds[start:end] = (rng.permutation(np.arange(num_items)) + rng.integers(n_folds)) % n_folds
 
     for fold in range(n_folds):
         yield _split_entries(coo, folds == fold, matrix.shape)
@@ -101,7 +104,7 @@ def generate_split(play_counts, test_size = 0.2, seed = 42):
         
     return train_matrix, holdout_mat, user_to_idx, track_to_idx # this got a little messy. Might want to clean this up to not need both the dataframe and the matrix
 
-def get_baseline_scores(matrix, user_to_idx, track_to_idx):
+def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42):
     """ Construcs score matrices for all users for each baseline. """
 
     n, m = matrix.shape
@@ -115,7 +118,7 @@ def get_baseline_scores(matrix, user_to_idx, track_to_idx):
     for user in users:
         i = user_to_idx[user]
         
-        _, rand_scores = recommend_random(matrix, user_to_idx, track_to_idx, user, seed = 42 + i) # add i for each user's rec to be random, but also reproducible
+        _, rand_scores = recommend_random(matrix, user_to_idx, track_to_idx, user, seed = seed + i) # add i for each user's rec to be random, but also reproducible
         random_scores[i] = rand_scores
 
         _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = False)
@@ -150,7 +153,8 @@ def ranking_metrics(scores, train, holdout, k = 10):
 
         hits = np.isin(top_k, relevant)
         ideal = discounts[:min(k, len(relevant))].sum()
-        recalls.append(hits.sum() / min(k, len(relevant))) # should this actually just be / len(relevant)?
+        # recalls.append(hits.sum() / min(k, len(relevant))) # should this actually just be / len(relevant)?
+        recalls.append(hits.sum() / len(relevant)) # should this actually just be / len(relevant)?
         ndcgs.append((hits * discounts).sum() / ideal)
 
     return float(np.mean(recalls)), float(np.mean(ndcgs))
