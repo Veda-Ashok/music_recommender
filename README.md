@@ -85,21 +85,27 @@ Defaults (f = 8, alpha = 1, lambda = 30, learning rate 0.001, 300 epochs) were c
 
 ### Evaluation
 
-We evaluate with 5-fold cross-validation (`kfold_splits`). Each user's played tracks are shuffled and dealt evenly across 5 folds. Each fold is the test set once, while the model trains on the other 4, so every played entry is tested exactly once and every user has about 20% of their tracks held out each time. Within each round, 10% of the training entries are held out as validation for the training curves. Validation NDCG@10 drives hyperparameter choice. With only 11 users it is too noisy for early stopping, so we keep the final epoch (`fit` still accepts `patience`). Recall@k and NDCG@k are computed on tracks the user hasn't already played in training. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them. Most of these are tracks only one user ever played, and they make up about 43% of entries.
+We evaluate with 5-fold cross-validation (`kfold_splits`) in `evaluation.py`, using the same play-count matrix as `sgd.py` and the ALS scripts (`user_track_matrix.npz`). Each user's played tracks are shuffled and dealt evenly across 5 folds. Each fold is the test set once, while the model trains on the other 4, so every played entry is tested exactly once and every user has about 20% of their tracks held out each time. Within each round, 10% of the training entries are held out as validation. We pick the epoch or ALS sweep with the best validation NDCG@10, then refit that many steps on all non-test data. SGD is capped at 300 epochs and ALS at 15 sweeps (native budgets; an ALS sweep is not an SGD epoch). Preference is binary; confidence uses the paper's log form, `c_ui = 1 + alpha log(1 + plays / epsilon)`.
 
-Mean over 5 folds (`Recall@k` divides by min(k, # of held-out tracks)):
+Recall@k is hits / (held-out tracks for that user). NDCG@10 is the primary ranking metric. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them. Most of these are tracks only one user ever played, and they make up about 43% of entries.
 
-| Method | Recall@10 | NDCG@10 |
-| --- | --- | --- |
-| Random | 0.024 | 0.020 |
-| Most-played | 0.322 | 0.332 |
-| SGD matrix factorization (Hu et al. loss) | 0.885 | 0.886 |
+Mean ± std over 5 folds (`python3 evaluation.py`):
 
-The current dataset has only 11 users, so each user moves these metrics by a noticeable amount.
+| Method | NDCG@10 | Best step | Refit time (s) |
+| --- | --- | --- | --- |
+| Random | 0.030 ± 0.026 | — | — |
+| Most-played | 0.340 ± 0.030 | — | — |
+| KNN | 0.393 ± 0.039 | — | — |
+| KNN Binary | 0.904 ± 0.026 | — | — |
+| SGD MF (Hu et al. loss) | 0.846 ± 0.085 | 120 ± 119 | 9.2 ± 8.6 |
+| HKV ALS | **0.874 ± 0.060** | 4.8 ± 2.8 | 6.6 ± 3.9 |
+| ALS (original SGD objective) | 0.745 ± 0.102 | 4.6 ± 4.5 | 15.7 ± 17.9 |
+
+HKV ALS is the ALS solver of the same paper loss as `sgd.py`. It edges SGD on NDCG@10 and refits faster. ALS for the original SGD-style objective (item bias, log-play confidence without `epsilon`) is weaker here. The current dataset has only 11 users, so each user moves these metrics by a noticeable amount. SGD's selected epoch is especially noisy.
 
 ### Visualization
 
-Regenerate the figures in `figures/` (this retrains the model on each fold, about 40 seconds):
+Regenerate the figures in `figures/` (this retrains SGD and both ALS models on each fold):
 
 ```
 python3 visualize.py
@@ -109,18 +115,26 @@ A track is identified by its (artist, title) pair. Keying on the title alone mer
 
 ![Titles shared by the most artists](figures/merged_titles.png)
 
-The loss levels off after about 120 epochs. Validation NDCG rises over the first 40 epochs, then stays flat, give or take noise:
+Training curves use the first fold. SGD (up to 300 epochs) and HKV ALS (up to 15 sweeps) each get their own loss and validation-NDCG panels so the x-axes stay readable. ALS for the original SGD-style objective is in the comparison plot only, because its loss is a different function.
 
 ![Training curves](figures/training_curves.png)
 
 ![Model comparison](figures/model_comparison.png)
 
-To watch SGD itself, render an animation of one training run (about 20 seconds):
+To watch SGD itself, render an animation of one training run:
 
 ```
 python3 visualize.py --animate
 ```
 
-The left panel shows one user and a sample of tracks in factor space, snapshotted every 3 epochs. Since a prediction is x_u^T y_i, the x-axis is the user's final factor direction, so tracks further right are favored for that user. Each step pulls the user and their played tracks together and pushes every unplayed track toward a zero score. Over the epochs the user's played tracks (orange) separate from the rest. The right panel shows the full loss falling.
+The same factor-space view for HKV ALS (one frame per sweep):
+
+```
+python3 visualize.py --animate-als
+```
+
+The left panel shows one user and a sample of tracks in factor space. A prediction is \(x_u^\top y_i\), so the x-axis is the user's final factor direction and tracks further right are favored for that user. SGD snapshots every 3 epochs; ALS snapshots every sweep. Played tracks (orange) separate from the rest as the loss on the right falls.
 
 ![SGD training animation](figures/sgd_training.gif)
+
+![HKV ALS training animation](figures/als_training.gif)

@@ -115,13 +115,29 @@ class MatrixFactorizationALSHKV:
         regularization = self.reg * (np.sum(X**2) + np.sum(Y**2))
         return float(baseline + correction + regularization)
 
-    def fit(self, train, n_iters=15, val=None, k=10, patience=None, verbose=True):
+    def fit(
+        self,
+        train,
+        n_epochs=15,
+        val=None,
+        k=10,
+        patience=None,
+        on_progress=None,
+        progress_every=1,
+        n_iters=None,
+        verbose=True,
+    ):
         """Fit by alternating exact user and item least-squares updates.
+
+        The signature matches ``MatrixFactorizationSGD.fit`` so both models can
+        use the same evaluation loop. ``n_epochs`` is the number of ALS sweeps
+        (default 15). ``n_iters`` is accepted as an alias.
 
         ``patience`` is off by default because the current 11-user dataset makes
         validation ranking metrics noisy. If supplied, the best validation-NDCG
         factors are restored when training ends.
         """
+        n_sweeps = n_epochs if n_iters is None else n_iters
         train_csr = train.tocsr().astype(np.float64)
         train_csr.sort_indices()
         train_csc = train_csr.tocsc()
@@ -136,13 +152,18 @@ class MatrixFactorizationALSHKV:
         best_ndcg, best_params, stale = -np.inf, None, 0
         t0 = perf_counter()
 
-        for iteration in range(1, n_iters + 1):
+        for epoch in range(n_sweeps):
             self._update_users(train_csr)
             self._update_items(train_csc)
 
             loss = self.objective(train_csr)
             elapsed = perf_counter() - t0
-            row = {"iteration": iteration, "loss": loss, "runtime_sec": elapsed}
+            row = {
+                "epoch": epoch + 1,
+                "iteration": epoch + 1,
+                "loss": loss,
+                "runtime_sec": elapsed,
+            }
 
             if val is not None:
                 recall, ndcg = ranking_metrics(self.predict(), train_csr, val, k)
@@ -158,16 +179,18 @@ class MatrixFactorizationALSHKV:
                     else:
                         stale += 1
 
-                if verbose:
+                if verbose and (epoch + 1) % 10 == 0:
                     print(
-                        f"Iter {iteration:2d}: loss {loss:.2f}, "
-                        f"val Recall@{k} {recall:.4f}, "
-                        f"val NDCG@{k} {ndcg:.4f}, time {elapsed:.2f}s"
+                        f"Epoch {epoch + 1}: loss {loss:.1f}, "
+                        f"val Recall@{k} {recall:.4f}, val NDCG@{k} {ndcg:.4f}"
                     )
-            elif verbose:
-                print(f"Iter {iteration:2d}: loss {loss:.2f}, time {elapsed:.2f}s")
+            elif verbose and (epoch + 1) % 10 == 0:
+                print(f"Epoch {epoch + 1}: loss {loss:.1f}")
 
             self.history.append(row)
+
+            if on_progress is not None and (epoch + 1) % progress_every == 0:
+                on_progress(self, loss)
 
             if patience is not None and stale >= patience:
                 break
@@ -181,7 +204,7 @@ class MatrixFactorizationALSHKV:
         return self.user_factors @ self.track_factors.T
 
 
-if __name__ == "__main__":
+def main():
     from utils.evaluation_utils import split_holdout, popularity_scores
 
     matrix = load_npz(MATRIX_PATH)
@@ -191,6 +214,7 @@ if __name__ == "__main__":
 
     model = MatrixFactorizationALSHKV().fit(train, val=val)
 
+    # the val plays are known at test time, so don't recommend them either
     k = 10
     recall, ndcg = ranking_metrics(model.predict(), train_val, test, k)
     base_recall, base_ndcg = ranking_metrics(
@@ -198,3 +222,7 @@ if __name__ == "__main__":
     )
     print(f"Most-played baseline: Recall@{k} {base_recall:.4f}, NDCG@{k} {base_ndcg:.4f}")
     print(f"HKV ALS: Recall@{k} {recall:.4f}, NDCG@{k} {ndcg:.4f}")
+
+
+if __name__ == "__main__":
+    main()
