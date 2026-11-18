@@ -10,6 +10,9 @@ from sgd import MatrixFactorizationSGD
 DATA_ROOT = Path(__file__).resolve().parent
 PROCESSED_DATA_PATH = DATA_ROOT / 'data' / 'processed' / 'agg_play_counts.csv'
 
+# results label -> MatrixFactorizationSGD loss
+SGD_LOSSES = {'SGD MF (paper loss)': 'paper', 'SGD MF (sampled loss)': 'sampled'}
+
 def k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds = 5, k = 10, seed = 42):
     """ Runs k-fold cross validation for all algorithms and baselines using same splits. """
 
@@ -18,27 +21,28 @@ def k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds = 5, k = 10, seed =
         'Random': [],
         'KNN': [],
         'KNN Binary': [],
-        'SGD MF': []
+        **{name: [] for name in SGD_LOSSES}
     }
 
-    first_history = None
+    first_history = {} # first fold's training history for each SGD loss
 
     for fold, (train_val, test) in enumerate(kfold_splits(matrix, n_folds = num_folds, seed = seed)):
         print(f'\nFold {fold + 1}/{num_folds}')
         train, val = split_holdout(train_val, holdout_frac = 0.1, seed = seed + 100 + fold)
-        model = MatrixFactorizationSGD(seed = seed + fold)
-        model.fit(train, val = val, k = k) # train and val
-        if first_history is None:
-                first_history = model.history
-        best_epoch = max(model.history, key = lambda x: x['val_ndcg'])['epoch']
-        print(f'Best SGD epoch: {best_epoch}')
 
-        final_model = MatrixFactorizationSGD(seed = seed + fold)
-        final_model.fit(train_val, n_epochs = best_epoch) # full train
-        sgd_scores = final_model.predict()
+        for name, loss in SGD_LOSSES.items():
+            model = MatrixFactorizationSGD(loss = loss, seed = seed + fold)
+            model.fit(train, val = val, k = k) # train and val
+            first_history.setdefault(name, model.history)
+            best_epoch = max(model.history, key = lambda x: x['val_ndcg'])['epoch']
+            print(f'Best {name} epoch: {best_epoch}')
 
-        recall, ndcg = ranking_metrics(sgd_scores, train_val, test, k = k)
-        results['SGD MF'].append((recall, ndcg))
+            final_model = MatrixFactorizationSGD(loss = loss, seed = seed + fold)
+            final_model.fit(train_val, n_epochs = best_epoch) # full train
+            sgd_scores = final_model.predict()
+
+            recall, ndcg = ranking_metrics(sgd_scores, train_val, test, k = k)
+            results[name].append((recall, ndcg))
 
         baseline_scores = get_baseline_scores(train_val, user_to_idx, track_to_idx, seed = seed + fold)
         for baseline, scores in baseline_scores.items():

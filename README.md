@@ -54,7 +54,7 @@ Downlaod: https://www.kaggle.com/datasets/harshal19t/lastfm-dataset/data
 4. Run the data preparation pipeline:
 
 ```
-python3 daya_prep.py
+python3 data_prep.py
 ```
 
 5. Run the baseline recommender. This currently calles the most-played baseline.
@@ -68,6 +68,8 @@ python3 baselines.py
 ```
 python3 sgd.py
 ```
+
+Add `--loss sampled` to train the original loss instead: a per-track bias b_i plus 4 sampled unplayed tracks per play, fit one entry at a time (`MatrixFactorizationSGD(loss = 'sampled')` in code).
 
 ### Optimization Method
 
