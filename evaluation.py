@@ -1,3 +1,11 @@
+"""Five-fold evaluation for baselines, both SGD losses, and both ALS models.
+
+Merges develop's two SGD variants (paper vs sampled) with the ALS branch's
+shared splits, .npz matrix, NDCG checkpointing, and runtime reporting.
+
+Requires develop's ``sgd.py`` (``MatrixFactorizationSGD(loss=...)``).
+"""
+
 import json
 from pathlib import Path
 from time import perf_counter
@@ -16,11 +24,25 @@ MATRIX_PATH = PROCESSED_DIR / 'user_track_matrix.npz'
 USER_IDX_PATH = PROCESSED_DIR / 'user_to_idx.json'
 TRACK_IDX_PATH = PROCESSED_DIR / 'track_to_idx.json'
 
-# Native budgets: SGD 300 epochs, ALS 15 sweeps. Do not equalize n_epochs.
+# Native budgets stay on each model: paper SGD 300, sampled SGD 30, ALS 15.
+# Pairings: paper SGD <-> HKV ALS, sampled SGD <-> ALS (SGD-style objective).
 MF_MODELS = (
-    ('SGD MF', MatrixFactorizationSGD),
-    ('HKV ALS', MatrixFactorizationALSHKV),
-    ('ALS (SGD-style objective)', MatrixFactorizationALSSGDObjective),
+    (
+        'SGD MF (paper loss)',
+        lambda seed: MatrixFactorizationSGD(loss='paper', seed=seed),
+    ),
+    (
+        'HKV ALS',
+        lambda seed: MatrixFactorizationALSHKV(seed=seed),
+    ),
+    (
+        'SGD MF (sampled loss)',
+        lambda seed: MatrixFactorizationSGD(loss='sampled', seed=seed),
+    ),
+    (
+        'ALS (SGD-style objective)',
+        lambda seed: MatrixFactorizationALSSGDObjective(seed=seed),
+    ),
 )
 
 
@@ -38,14 +60,15 @@ def load_processed():
 
 def _fit_and_score(factory, train, val, train_val, test, k, seed):
     """Select the best validation-NDCG epoch, then refit on all non-test data."""
-    model = factory(seed=seed)
-    model.fit(train, val=val, k=k)
+    model = factory(seed)
+    # Run the full native budget (no early stop) so history contains every step.
+    model.fit(train, val=val, k=k, patience=None)
     best_epoch = max(model.history, key=lambda x: x['val_ndcg'])['epoch']
     print(f'Best epoch: {best_epoch}')
 
-    final_model = factory(seed=seed)
+    final_model = factory(seed)
     t0 = perf_counter()
-    final_model.fit(train_val, n_epochs=best_epoch)
+    final_model.fit(train_val, n_epochs=best_epoch, patience=None)
     runtime = perf_counter() - t0
 
     recall, ndcg = ranking_metrics(final_model.predict(), train_val, test, k=k)
@@ -58,8 +81,7 @@ def _fit_and_score(factory, train, val, train_val, test, k, seed):
 
 
 def k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds=5, k=10, seed=42):
-    """ Runs k-fold cross validation for all algorithms and baselines using same splits. """
-
+    """Run k-fold cross validation for all algorithms on identical splits."""
     results = {
         'Most Played': [],
         'Random': [],
@@ -67,12 +89,15 @@ def k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds=5, k=10, seed=42):
         'KNN Binary': [],
     }
     results.update({name: [] for name, _factory in MF_MODELS})
-
     first_history = None
 
-    for fold, (train_val, test) in enumerate(kfold_splits(matrix, n_folds=num_folds, seed=seed)):
+    for fold, (train_val, test) in enumerate(
+        kfold_splits(matrix, n_folds=num_folds, seed=seed)
+    ):
         print(f'\nFold {fold + 1}/{num_folds}')
-        train, val = split_holdout(train_val, holdout_frac=0.1, seed=seed + 100 + fold)
+        train, val = split_holdout(
+            train_val, holdout_frac=0.1, seed=seed + 100 + fold
+        )
 
         for name, factory in MF_MODELS:
             print(name)
@@ -87,7 +112,9 @@ def k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds=5, k=10, seed=42):
                 f'best step {row["best_epoch"]}, refit {row["runtime_sec"]:.2f}s'
             )
 
-        baseline_scores = get_baseline_scores(train_val, user_to_idx, track_to_idx, seed=seed + fold)
+        baseline_scores = get_baseline_scores(
+            train_val, user_to_idx, track_to_idx, seed=seed + fold
+        )
         for baseline, scores in baseline_scores.items():
             recall, ndcg = ranking_metrics(scores, train_val, test, k=k)
             results[baseline].append({'recall': recall, 'ndcg': ndcg})
@@ -125,7 +152,9 @@ def main():
     matrix, user_to_idx, track_to_idx = load_processed()
     print(f'Matrix shape: {matrix.shape}; nonzeros: {matrix.nnz}')
 
-    results, _history = k_fold_eval(matrix, user_to_idx, track_to_idx, num_folds=5, k=10, seed=42)
+    results, _history = k_fold_eval(
+        matrix, user_to_idx, track_to_idx, num_folds=5, k=10, seed=42
+    )
     summarize(results)
 
 
