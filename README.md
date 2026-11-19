@@ -107,36 +107,71 @@ HKV ALS is the ALS solver of the same paper loss as `sgd.py`. It edges SGD on ND
 
 ### Visualization
 
-Regenerate the figures in `figures/` (this retrains SGD and both ALS models on each fold):
+Every run of `evaluation.py` also regenerates the figures in `figures/` from that run's folds (`visualization.py`). The sampled-loss SGD is still trained and summarized, but it is left out of the figures unless asked for:
 
 ```
-python3 visualize.py
+python3 evaluation.py                    # metrics, all figures, and the training GIFs
+python3 evaluation.py --include-sampled  # also plot the sampled-loss SGD and animate it
+python3 evaluation.py --skip-gifs        # skip the animations, which retrain SGD and ALS
+python3 evaluation.py --no-plots         # metrics only
 ```
+
+A full run takes about 9 minutes, most of it the 5-fold training. Training figures use the training split of all 5 folds (thin lines are folds, bold lines the mean). Test figures use every fold.
+
+#### Data
+
+Eleven users with very different activity, a long tail of tracks, and little overlap between users. Two-thirds of tracks have a single listener, which no collaborative method can recommend:
+
+![Dataset overview](figures/dataset_overview.png)
 
 A track is identified by its (artist, title) pair. Keying on the title alone merged unrelated songs, such as 46 different artists' "Intro":
 
 ![Titles shared by the most artists](figures/merged_titles.png)
 
-Training curves use the first fold. SGD (up to 300 epochs) and HKV ALS (up to 15 sweeps) each get their own loss and validation-NDCG panels so the x-axes stay readable. ALS for the original SGD-style objective is in the comparison plot only, because its loss is a different function.
+85% of played entries are a single play, so the log confidence stays below about 4 for 99.9% of entries, while the paper's linear form would weight repeats up to hundreds of times more:
+
+![Confidence weighting](figures/confidence_weighting.png)
+
+Held-out tracks with no training plays are not scored, which drops a different share for each user:
+
+![Evaluation splits](figures/evaluation_splits.png)
+
+#### Training
+
+Paper-loss SGD and HKV ALS minimize the same objective. ALS gets there in about 4 sweeps; SGD needs about 100 epochs and ends within 0.2%. ALS for the original SGD-style objective is still falling at 15 sweeps:
+
+![Loss curves](figures/loss_curves.png)
+
+Loss, validation NDCG@10 and validation Recall@10 for each model. Dots mark each fold's best step, which is the step count refit on all non-test data. SGD's best epoch is noisy because validation NDCG plateaus after about 40 epochs:
 
 ![Training curves](figures/training_curves.png)
 
+#### Evaluation
+
 ![Model comparison](figures/model_comparison.png)
 
-To watch SGD itself, render an animation of one training run:
+![Test NDCG@10 by fold](figures/fold_heatmap.png)
 
-```
-python3 visualize.py --animate
-```
+![NDCG@k and Recall@k](figures/metrics_at_k.png)
 
-The same factor-space view for HKV ALS (one frame per sweep):
+Paper-loss SGD and HKV ALS hold up on light users; the popularity baselines do not:
 
-```
-python3 visualize.py --animate-als
-```
+![Per-user NDCG@10](figures/per_user_ndcg.png)
+
+![Refit time and best step](figures/efficiency.png)
+
+How popular each method's recommendations are, compared with the tracks users actually went on to play, and how many distinct tracks each recommends across all users:
+
+![Popularity bias](figures/popularity_bias.png)
+
+![Overlap of top-10 lists](figures/recommendation_overlap.png)
+
+#### Animations
 
 The left panel shows one user and a sample of tracks in factor space. A prediction is \(x_u^\top y_i\), so the x-axis is the user's final factor direction and tracks further right are favored for that user. SGD snapshots every 3 epochs; ALS snapshots every sweep. Played tracks (orange) separate from the rest as the loss on the right falls.
 
 ![SGD training animation](figures/sgd_training.gif)
 
 ![HKV ALS training animation](figures/als_training.gif)
+
+`visualize.py` can still render one animation on its own (`python3 visualize.py --animate` or `--animate-als`). Running it without a flag overwrites `training_curves.png` and `model_comparison.png` with its older single-fold versions, so prefer `evaluation.py`.
