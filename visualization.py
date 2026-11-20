@@ -11,11 +11,11 @@ Data
   evaluation_splits.png    per user, held-out entries that are scored vs dropped as cold-start tracks
 
 Training
-  loss_curves.png          loss over epochs/sweeps for every MF model, raw and as a fraction of its first value
+  loss_curves.png          loss over epochs/sweeps for the MF models (no SGD-style ALS), raw and as a fraction of its first value
   training_curves.png      loss, validation NDCG@10 and Recall@10 for each MF model, every fold
 
 Evaluation
-  model_comparison.png     test NDCG@10 and Recall@10 per method (bars = mean, dots = folds)
+  model_comparison.png     test NDCG@10 and Recall@10 per method, no SGD-style ALS (bars = mean, dots = folds)
   fold_heatmap.png         test NDCG@10 per method and fold
   metrics_at_k.png         NDCG@k and Recall@k for k = 1..50
   per_user_ndcg.png        test NDCG@10 per method and user
@@ -25,10 +25,13 @@ Evaluation
 
 Animations (from visualize.py's factor-space view)
   sgd_training.gif, als_training.gif, and sgd_sampled_training.gif with the sampled loss included
+  knn_scores.gif, knn_binary_scores.gif, most_played_scores.gif, random_scores.gif: the same user and tracks placed by each baseline's score
+  separation_race.gif      all five methods side by side, ranking training plays vs never-played tracks
 
 The sampled-loss SGD is left out of every figure unless include_sampled is True.
 """
 import numpy as np
+from datetime import datetime
 import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
@@ -43,7 +46,8 @@ RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
 FIGURES_PATH = DATA_ROOT / 'figures'
 
 SAMPLED_SGD = 'SGD MF (sampled loss)'
-MF_METHODS = ('SGD MF (paper loss)', 'HKV ALS', SAMPLED_SGD, 'ALS (SGD-style objective)')
+SGD_STYLE_ALS = 'ALS (SGD-style objective)'
+MF_METHODS = ('SGD MF (paper loss)', 'HKV ALS', SAMPLED_SGD, SGD_STYLE_ALS)
 
 SURFACE = '#fcfcfb'
 TEXT_PRIMARY = '#0b0b0b'
@@ -183,10 +187,18 @@ def plot_dataset_overview(plays, matrix, user_names):
 
     # (e) time of week
     ax = axes[1, 1]
-    when = pd.to_datetime(plays['Date'].str.strip() + ' ' + plays['Time'].str.strip(), format = '%d %b %Y %H:%M',
-                          errors = 'coerce').dropna()
+    # parsed with the standard library: pandas' datetime parsing segfaulted here on Python 3.14 + pandas 3.0
+    weekday_of = {}
+    for date in plays['Date'].dropna().unique():
+        try:
+            weekday_of[date] = datetime.strptime(date.strip(), '%d %b %Y').weekday()
+        except ValueError:
+            pass
+    days = plays['Date'].map(weekday_of)
+    hours = pd.to_numeric(plays['Time'].str.strip().str.split(':').str[0], errors = 'coerce')
+    valid = days.notna() & hours.between(0, 23)
     grid = np.zeros((7, 24))
-    np.add.at(grid, (when.dt.dayofweek.to_numpy(), when.dt.hour.to_numpy()), 1)
+    np.add.at(grid, (days[valid].to_numpy(dtype = int), hours[valid].to_numpy(dtype = int)), 1)
     image = ax.imshow(grid, aspect = 'auto', cmap = SEQUENTIAL)
     ax.set_yticks(range(7), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
     ax.set_xticks(range(0, 24, 3))
@@ -310,11 +322,12 @@ def _step_label(method):
 def plot_loss_curves(histories, include_sampled = False):
     """
     Left: the two solvers of the same Hu et al. objective (paper-loss SGD and HKV ALS), on one axis.
-    Right: every MF model's loss as a fraction of its first-step loss, against the fraction of its budget used,
+    Right: each shown MF model's loss as a fraction of its first-step loss, against the fraction of its budget used,
     so losses on different scales and 300 epochs vs 15 sweeps can share an axis.
     """
 
-    methods = _visible([m for m in MF_METHODS if m in histories], include_sampled)
+    # the SGD-style ALS optimizes a different objective, so it is left out here
+    methods = [m for m in _visible([m for m in MF_METHODS if m in histories], include_sampled) if m != SGD_STYLE_ALS]
     fig, (same_ax, rel_ax) = plt.subplots(1, 2, figsize = (13, 4.8))
 
     finals = {}
@@ -407,7 +420,7 @@ def _ordered_methods(results, include_sampled):
 def plot_model_comparison(results, include_sampled = False, k = 10):
     """ Horizontal bars of the mean test metric per method, sorted by NDCG, with each fold as a dot. """
 
-    methods = _ordered_methods(results, include_sampled)
+    methods = [m for m in _ordered_methods(results, include_sampled) if m != SGD_STYLE_ALS]
     fig, axes = plt.subplots(1, 2, figsize = (14, 0.55 * len(methods) + 1.8), sharey = True)
     rng = np.random.default_rng(0)
     # recall divides by every held-out track (often thousands), so it needs its own scale
@@ -602,7 +615,8 @@ def plot_recommendation_overlap(rec_stats, include_sampled = False):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def save_gifs(matrix, include_sampled = False, fps = 6, dpi = 80):
-    """ Retrain and animate paper-loss SGD and HKV ALS in factor space (plus sampled-loss SGD if included). """
+    """ Retrain and animate paper-loss SGD and HKV ALS in factor space (plus sampled-loss SGD if included), then the
+    KNN, KNN Binary, Most-played and Random score animations. """
 
     from matplotlib.animation import PillowWriter
     import visualize
@@ -634,6 +648,10 @@ def save_gifs(matrix, include_sampled = False, fps = 6, dpi = 80):
         animation.save(FIGURES_PATH / name, writer = PillowWriter(fps = fps), dpi = dpi)
         plt.close(animation._fig)
         print(f'Saved {FIGURES_PATH / name}')
+
+    visualize.save_baseline_gifs(matrix, fps = fps, dpi = dpi)
+    visualize.save_separation_race(matrix, fps = fps, dpi = dpi)
+    visualize.combine_gifs()
 
 
 # ---------------------------------------------------------------------------------------------------------------------
