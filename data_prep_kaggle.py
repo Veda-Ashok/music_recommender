@@ -11,7 +11,7 @@ from utils.preprocessing_utils import aggregate_user_play_counts, construct_matr
 
 DATA_ROOT = Path(__file__).resolve().parent
 RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv' # make sure the csv name matches yours
-OUTPUT_PATH = DATA_ROOT / 'data' / 'processed'
+OUTPUT_PATH = DATA_ROOT / 'data' / 'processed' / 'kaggle'
 
 def main():
     OUTPUT_PATH.mkdir(parents = True, exist_ok = True)
