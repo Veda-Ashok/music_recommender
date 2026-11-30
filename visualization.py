@@ -43,7 +43,7 @@ from utils.evaluation_utils import kfold_splits, split_holdout
 
 DATA_ROOT = Path(__file__).resolve().parent
 RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
-FIGURES_PATH = DATA_ROOT / 'figures'
+FIGURES_PATH = DATA_ROOT / 'figures' / '1k'
 
 SAMPLED_SGD = 'SGD MF (sampled loss)'
 SGD_STYLE_ALS = 'ALS (SGD-style objective)'
@@ -106,7 +106,12 @@ def recommendation_stats(scores, train, holdout, max_k = 50):
     top = np.zeros((n_users, 10), dtype = int)
 
     for user in range(n_users):
-        user_scores = np.asarray(scores[user], dtype = float).copy()
+        if callable(scores):
+            user_scores = np.asarray(scores(user, user + 1)[0], dtype = float).copy()
+        elif np.asarray(scores).ndim == 1:
+            user_scores = np.asarray(scores, dtype = float).copy()
+        else:
+            user_scores = np.asarray(scores[user], dtype = float).copy()
         user_scores[train[user].indices] = -np.inf
         top_k = np.argpartition(-user_scores, max_k)[:max_k]
         top_k = top_k[np.argsort(-user_scores[top_k], kind = 'stable')]
