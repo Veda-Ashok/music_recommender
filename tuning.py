@@ -22,6 +22,8 @@ import argparse
 import itertools
 import json
 import math
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -157,44 +159,101 @@ def _config_label(model, config):
     return ', '.join(f'{key}={config[key]:g}' for key in varying_keys(model))
 
 
-def nested_cv(sample, user_to_idx, track_to_idx, models, outer_folds=5, inner_folds=3, seed=42):
-    """Nested CV for each model. Returns {model: [one record per outer fold]} and the reference baselines' scores."""
+# Per-worker state, set once per pool by _init_worker so the inner splits and index dicts aren't re-sent per task.
+_WORKER = {}
+
+
+def _init_worker(splits, user_to_idx, track_to_idx, limit_threads):
+    _WORKER.update(splits=splits, user_to_idx=user_to_idx, track_to_idx=track_to_idx)
+    if limit_threads:
+        # one BLAS thread per worker, so N workers don't each start N threads and fight over the cores
+        try:
+            from threadpoolctl import threadpool_limits
+            threadpool_limits(1)
+        except ImportError:
+            pass
+
+
+def _run_fit(model, config, split, seed):
+    """Worker task: split is an index into the worker's inner splits, or an explicit (train, holdout) pair."""
+    train, holdout = _WORKER['splits'][split] if isinstance(split, int) else split
+    return fit_and_score(model, config, train, holdout, _WORKER['user_to_idx'], _WORKER['track_to_idx'], seed)
+
+
+def _run_all(tasks, pool, label=None):
+    """Run (model, config, split, seed) tasks, in the pool if there is one; results come back in task order."""
+    if pool is None:
+        return [_run_fit(*task) for task in tasks]
+    futures = {pool.submit(_run_fit, *task): idx for idx, task in enumerate(tasks)}
+    out = [None] * len(tasks)
+    for done, future in enumerate(as_completed(futures), 1):
+        out[futures[future]] = future.result()
+        if label and (done % max(1, len(tasks) // 10) == 0 or done == len(tasks)):
+            print(f'  {label}: {done}/{len(tasks)} fits done', flush=True)
+    return out
+
+
+def nested_cv(sample, user_to_idx, track_to_idx, models, outer_folds=5, inner_folds=3, seed=42, jobs=1):
+    """Nested CV for each model. Returns {model: [one record per outer fold]} and the reference baselines' scores.
+
+    With jobs > 1, every (model, config, inner fold) fit of an outer fold runs in parallel worker processes, and the
+    per-model refits on the outer split run in parallel after that. Every fit keeps the seed it had when run serially,
+    so the results don't depend on jobs.
+    """
     grids = {model: expand_grid(model) for model in models}
     results = {model: [] for model in models}
     reference = {'Most Played': [], 'Random': []}
 
     for fold, (outer_train, outer_test) in enumerate(kfold_splits(sample, n_folds=outer_folds, seed=seed)):
         print(f'\n=== Outer fold {fold + 1}/{outer_folds} '
-              f'(train {outer_train.nnz} plays, test {outer_test.nnz} plays) ===')
+              f'(train {outer_train.nnz} plays, test {outer_test.nnz} plays) ===', flush=True)
         inner_splits = list(kfold_splits(outer_train, n_folds=inner_folds, seed=seed + 1000 + fold))
 
-        for model in models:
-            configs = grids[model]
-            inner = []  # one row per config: its score on every inner fold
-            for c, config in enumerate(configs):
-                ndcgs, recalls, secs = [], [], []
-                for i, (inner_train, inner_val) in enumerate(inner_splits):
-                    recall, ndcg, sec = fit_and_score(
-                        model, config, inner_train, inner_val, user_to_idx, track_to_idx, seed + fold * 100 + i,
-                    )
-                    ndcgs.append(ndcg)
-                    recalls.append(recall)
-                    secs.append(sec)
-                mean_ndcg = float(np.mean(ndcgs))
-                inner.append({'config': config, 'ndcg': ndcgs, 'recall': recalls, 'mean_ndcg': mean_ndcg,
-                              'seconds': secs})
-                shown = 'diverged' if not np.isfinite(mean_ndcg) else f'{mean_ndcg:.4f}'
-                print(f'  {MODEL_NAMES[model]} [{c + 1}/{len(configs)}] {_config_label(model, config)}: '
-                      f'inner NDCG@{config["n"]} {shown} ({sum(secs):.1f}s)')
+        tasks = [(model, config, i, seed + fold * 100 + i)
+                 for model in models for config in grids[model] for i in range(len(inner_splits))]
+        if jobs > 1:
+            pool = ProcessPoolExecutor(
+                max_workers=jobs, initializer=_init_worker,
+                initargs=(inner_splits, user_to_idx, track_to_idx, True),
+            )
+        else:
+            pool = None
+            _init_worker(inner_splits, user_to_idx, track_to_idx, False)
 
-            best = max(inner, key=lambda row: row['mean_ndcg'])
-            if not np.isfinite(best['mean_ndcg']):
+        try:
+            inner_results = iter(_run_all(tasks, pool, label=f'Fold {fold + 1} inner CV'))
+            inner_by_model = {}
+            for model in models:
+                configs = grids[model]
+                inner = []  # one row per config: its score on every inner fold
+                for c, config in enumerate(configs):
+                    recalls, ndcgs, secs = map(list, zip(*(next(inner_results) for _ in inner_splits)))
+                    mean_ndcg = float(np.mean(ndcgs))
+                    inner.append({'config': config, 'ndcg': ndcgs, 'recall': recalls, 'mean_ndcg': mean_ndcg,
+                                  'seconds': secs})
+                    shown = 'diverged' if not np.isfinite(mean_ndcg) else f'{mean_ndcg:.4f}'
+                    print(f'  {MODEL_NAMES[model]} [{c + 1}/{len(configs)}] {_config_label(model, config)}: '
+                          f'inner NDCG@{config["n"]} {shown} ({sum(secs):.1f}s)')
+                inner_by_model[model] = inner
+
+            best_by_model = {model: max(inner, key=lambda row: row['mean_ndcg'])
+                             for model, inner in inner_by_model.items()}
+            refit_models = [m for m in models if np.isfinite(best_by_model[m]['mean_ndcg'])]
+            refits = dict(zip(refit_models, _run_all(
+                [(m, best_by_model[m]['config'], (outer_train, outer_test), seed + fold) for m in refit_models],
+                pool,
+            )))
+        finally:
+            if pool is not None:
+                pool.shutdown()
+
+        for model in models:
+            inner, best = inner_by_model[model], best_by_model[model]
+            if model not in refits:
                 print(f'  {MODEL_NAMES[model]}: every config diverged; skipping the outer test for this fold')
                 test_recall, test_ndcg, test_sec = float('nan'), -math.inf, 0.0
             else:
-                test_recall, test_ndcg, test_sec = fit_and_score(
-                    model, best['config'], outer_train, outer_test, user_to_idx, track_to_idx, seed + fold,
-                )
+                test_recall, test_ndcg, test_sec = refits[model]
             results[model].append({
                 'fold': fold + 1, 'inner': inner, 'best_config': best['config'],
                 'best_inner_ndcg': best['mean_ndcg'], 'test_ndcg': test_ndcg, 'test_recall': test_recall,
@@ -261,6 +320,11 @@ def _json_safe(value):
     return value
 
 
+def _default_jobs():
+    slurm = os.environ.get('SLURM_CPUS_PER_TASK')
+    return int(slurm) if slurm else (os.cpu_count() or 1)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description='Nested k-fold hyperparameter tuning on a random sample of the data.')
     parser.add_argument('--samples', type=int, required=True, help='size of the random sample (see --sample-unit)')
@@ -271,6 +335,9 @@ def parse_args():
     parser.add_argument('--models', nargs='+', choices=list(MODEL_GRIDS), default=list(MODEL_GRIDS),
                         help='models to tune (default: all)')
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--jobs', type=int, default=_default_jobs(),
+                        help='worker processes for the CV fits (default: $SLURM_CPUS_PER_TASK, else all cores; '
+                             '1 runs serially)')
     parser.add_argument('--out', type=Path, default=RESULTS_DIR, help='directory for the JSON results')
     return parser.parse_args()
 
@@ -289,11 +356,12 @@ def main():
         n_configs = len(expand_grid(model))
         fits = n_configs * args.outer_folds * (args.inner_folds + 1)
         print(f'{MODEL_NAMES[model]}: {n_configs} configs -> {fits} fits')
+    print(f'Running fits on {args.jobs} worker process(es)', flush=True)
 
     t0 = perf_counter()
     results, reference = nested_cv(
         sample, sample_users, sample_tracks, args.models,
-        outer_folds=args.outer_folds, inner_folds=args.inner_folds, seed=args.seed,
+        outer_folds=args.outer_folds, inner_folds=args.inner_folds, seed=args.seed, jobs=args.jobs,
     )
     total_sec = perf_counter() - t0
     summarize(results, reference)
