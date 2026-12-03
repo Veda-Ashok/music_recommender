@@ -335,6 +335,25 @@ def _stack(histories, key):
 def _step_label(method):
     return 'ALS sweep' if 'ALS' in method else 'Epoch'
 
+
+def _training_nnz_by_fold(matrix, n_folds=5, seed=42):
+    """nnz of the train split used in evaluation.py for each fold (test held out, then 10% val)."""
+    nnzs = []
+    for fold, (train_val, _test) in enumerate(kfold_splits(matrix, n_folds=n_folds, seed=seed)):
+        train, _val = split_holdout(train_val, holdout_frac=0.1, seed=seed + 100 + fold)
+        nnzs.append(int(train.nnz))
+    return nnzs
+
+
+# Analytical FLOPs per history step (one SGD epoch / one ALS sweep). Not hardware counters.
+# SGD: Y.T@Y and Y@(xx.T) once per user in _run_epoch, plus sparse plays.
+# ALS: Y.T@Y and X.T@X once per sweep, observed fxf Grams, f^3 solve per user and item.
+flop_estimators = {
+    'SGD MF (paper loss)': lambda m, n, nnz, f: 2 * m * n * (f ** 2) + nnz * f,
+    'HKV ALS': lambda m, n, nnz, f: (m + n) * (f ** 2) + 2 * nnz * (f ** 2) + (m + n) * (f ** 3),
+}
+
+
 def plot_loss_curves(histories, matrix, include_sampled = False, n_factors = 8, n_folds = 5, seed = 42):
     """
     Compare convergence of the matrix-factorization optimizers.
