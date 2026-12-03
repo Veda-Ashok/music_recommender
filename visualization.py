@@ -42,8 +42,8 @@ from pathlib import Path
 from utils.evaluation_utils import kfold_splits, split_holdout
 
 DATA_ROOT = Path(__file__).resolve().parent
-RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
-FIGURES_PATH = DATA_ROOT / 'figures'
+RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'userid-timestamp-artid-artname-traid-traname.tsv'
+FIGURES_PATH = DATA_ROOT / 'figures' / '1k'
 
 SAMPLED_SGD = 'SGD MF (sampled loss)'
 SGD_STYLE_ALS = 'ALS (SGD-style objective)'
@@ -106,7 +106,12 @@ def recommendation_stats(scores, train, holdout, max_k = 50):
     top = np.zeros((n_users, 10), dtype = int)
 
     for user in range(n_users):
-        user_scores = np.asarray(scores[user], dtype = float).copy()
+        if callable(scores):
+            user_scores = np.asarray(scores(user, user + 1)[0], dtype = float).copy()
+        elif np.asarray(scores).ndim == 1:
+            user_scores = np.asarray(scores, dtype = float).copy()
+        else:
+            user_scores = np.asarray(scores[user], dtype = float).copy()
         user_scores[train[user].indices] = -np.inf
         top_k = np.argpartition(-user_scores, max_k)[:max_k]
         top_k = top_k[np.argsort(-user_scores[top_k], kind = 'stable')]
@@ -318,17 +323,29 @@ def _stack(histories, key):
 def _step_label(method):
     return 'ALS sweep' if 'ALS' in method else 'Epoch'
 
-
-def plot_loss_curves(histories, include_sampled = False):
+def plot_loss_curves(histories, matrix, include_sampled = False, n_factors = 8, n_folds = 5, seed = 42):
     """
-    Left: the two solvers of the same Hu et al. objective (paper-loss SGD and HKV ALS), on one axis.
-    Right: each shown MF model's loss as a fraction of its first-step loss, against the fraction of its budget used,
-    so losses on different scales and 300 epochs vs 15 sweeps can share an axis.
+    Compare convergence of the matrix-factorization optimizers.
+
+    Left:
+        Raw Hu et al. training loss against each solver's native iteration count.
+
+    Middle:
+        Loss relative to the first recorded step against the fraction of each
+        solver's training budget used.
+
+    Right:
+        The same relative loss against cumulative *estimated FLOPs*, putting SGD
+        and ALS on a common computational-work axis as requested. FLOPs are
+        estimated from the current implementations, matrix dimensions, fold-wise
+        training nnz, and latent dimension. They are not measured hardware counters.
     """
 
-    # the SGD-style ALS optimizes a different objective, so it is left out here
-    methods = [m for m in _visible([m for m in MF_METHODS if m in histories], include_sampled) if m != SGD_STYLE_ALS]
-    fig, (same_ax, rel_ax) = plt.subplots(1, 2, figsize = (13, 4.8))
+    # SGD-style ALS optimizes a different objective, so it is left out here.
+    methods = [m for m in _visible([m for m in MF_METHODS if m in histories], include_sampled)
+               if m != SGD_STYLE_ALS]
+
+    fig, (same_ax, rel_ax, flops_ax) = plt.subplots(1, 3, figsize = (19, 4.8))
 
     finals = {}
     for method in ('SGD MF (paper loss)', 'HKV ALS'):
@@ -341,6 +358,7 @@ def plot_loss_curves(histories, include_sampled = False):
         same_ax.plot(steps, np.nanmean(losses, axis = 0), color = METHOD_COLORS[method], linewidth = 2,
                      label = f"{method} ({'sweeps' if 'ALS' in method else 'epochs'})")
         finals[method] = np.array([fold[~np.isnan(fold)][-1] for fold in losses])
+
     same_ax.set_xscale('log')
     same_ax.set_yscale('log')
     same_ax.set_xlabel('Epoch (SGD) or sweep (ALS), log scale')
@@ -360,19 +378,55 @@ def plot_loss_curves(histories, include_sampled = False):
                     label = method)
         rel_ax.fill_between(progress, np.nanmin(relative, axis = 0), np.nanmax(relative, axis = 0),
                             color = METHOD_COLORS[method], alpha = 0.15, linewidth = 0)
+
     rel_ax.set_yscale('log')
     rel_ax.xaxis.set_major_formatter(PercentFormatter(1))
     rel_ax.set_xlabel('Share of the training budget used')
     rel_ax.set_ylabel('Loss / first-step loss')
-    rel_ax.set_title('How fast each model converges', loc = 'left')
+    rel_ax.set_title('Convergence vs allotted budget', loc = 'left')
     rel_ax.legend(fontsize = 9)
 
-    n_folds = len(next(iter(histories.values())))
-    _subtitle(fig, f'Training split of each of {n_folds} folds; thin lines and bands are individual folds, '
-                   'bold lines the mean')
+    train_nnzs = _training_nnz_by_fold(matrix, n_folds = n_folds, seed = seed)
+    n_users, n_items = matrix.shape
+
+    for method in ('SGD MF (paper loss)', 'HKV ALS'):
+        if method not in histories:
+            continue
+
+        losses = _stack(histories[method], 'loss')
+        relative = losses / losses[:, :1]
+        fold_x = []
+
+        for fold_idx, fold_losses in enumerate(losses):
+            nnz = train_nnzs[min(fold_idx, len(train_nnzs) - 1)]
+            flops_per_step = flop_estimators[method](n_users, n_items, nnz, n_factors)
+            cumulative = np.arange(1, losses.shape[1] + 1, dtype = float) * flops_per_step
+            fold_x.append(cumulative)
+
+            valid = ~np.isnan(fold_losses)
+            flops_ax.plot(cumulative[valid] / 1e9,
+                          relative[fold_idx, valid],
+                          color = METHOD_COLORS[method], linewidth = 1, alpha = 0.20)
+
+        mean_x = np.nanmean(np.vstack(fold_x), axis = 0) / 1e9
+        mean_y = np.nanmean(relative, axis = 0)
+        flops_ax.plot(mean_x, mean_y, color = METHOD_COLORS[method], linewidth = 2.2, label = method)
+
+    flops_ax.set_xscale('log')
+    flops_ax.set_yscale('log')
+    flops_ax.set_xlabel('Cumulative estimated FLOPs (billions, log scale)')
+    flops_ax.set_ylabel('Loss / first-step loss')
+    flops_ax.set_title('Convergence vs computational work', loc = 'left')
+    flops_ax.legend(fontsize = 9)
+
+    _subtitle(
+        fig,
+        f'Training split of each of {len(next(iter(histories.values())))} folds; '
+        f'thin lines/bands are folds, bold lines are means. FLOPs are analytical estimates for f={n_factors}, '
+        'not hardware counters.'
+    )
     fig.tight_layout(rect = (0, 0, 1, 0.95))
     return fig
-
 
 def plot_training_curves(histories, include_sampled = False):
     """ One row per MF model: training loss, validation NDCG@10 and validation Recall@10 over every fold. """
@@ -668,7 +722,7 @@ def generate_all(matrix, user_to_idx, results, histories, rec_stats, include_sam
     builders = {
         'confidence_weighting.png': lambda: plot_confidence_weighting(matrix),
         'evaluation_splits.png': lambda: plot_evaluation_splits(matrix, user_names, n_folds, seed),
-        'loss_curves.png': lambda: plot_loss_curves(histories, include_sampled),
+        'loss_curves.png': lambda: plot_loss_curves(histories, matrix, include_sampled, n_folds, seed),
         'training_curves.png': lambda: plot_training_curves(histories, include_sampled),
         'model_comparison.png': lambda: plot_model_comparison(results, include_sampled),
         'fold_heatmap.png': lambda: plot_fold_heatmap(results, include_sampled),

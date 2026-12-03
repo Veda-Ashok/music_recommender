@@ -1,6 +1,6 @@
 """Five-fold evaluation for baselines, both SGD losses, and both ALS models.
 
-Merges develop's two SGD variants (paper vs sampled) with the ALS branch's
+Merges develop's SGD (paper loss) with the ALS branch's
 shared splits, .npz matrix, NDCG checkpointing, and runtime reporting.
 
 Requires develop's ``sgd.py`` (``MatrixFactorizationSGD(loss=...)``).
@@ -8,7 +8,6 @@ Requires develop's ``sgd.py`` (``MatrixFactorizationSGD(loss=...)``).
 Every run also saves the figures in visualization.py to figures/ (data, training curves, model comparison, GIFs):
 
     python3 evaluation.py                    # all figures, sampled-loss SGD left out of them
-    python3 evaluation.py --include-sampled  # also plot sampled-loss SGD (and animate it)
     python3 evaluation.py --skip-gifs        # skip the animations, which retrain SGD and ALS
     python3 evaluation.py --no-plots         # metrics only
 """
@@ -21,14 +20,13 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse import load_npz
 
-from als import MatrixFactorizationALSSGDObjective
-from als_paper_loss import MatrixFactorizationALSHKV
-from sgd import MatrixFactorizationSGD
+from als_paper_loss_memory_efficient import MatrixFactorizationALSHKV
+from sgd_memory_efficient import MatrixFactorizationSGD
 from utils.evaluation_utils import get_baseline_scores, kfold_splits, ranking_metrics, split_holdout
 from visualization import generate_all, recommendation_stats
 
 DATA_ROOT = Path(__file__).resolve().parent
-PROCESSED_DIR = DATA_ROOT / 'data' / 'processed'
+PROCESSED_DIR = DATA_ROOT / 'data' / 'processed' / '1k'
 MATRIX_PATH = PROCESSED_DIR / 'user_track_matrix.npz'
 USER_IDX_PATH = PROCESSED_DIR / 'user_to_idx.json'
 TRACK_IDX_PATH = PROCESSED_DIR / 'track_to_idx.json'
@@ -43,15 +41,7 @@ MF_MODELS = (
     (
         'HKV ALS',
         lambda seed: MatrixFactorizationALSHKV(seed=seed),
-    ),
-    (
-        'SGD MF (sampled loss)',
-        lambda seed: MatrixFactorizationSGD(loss='sampled', seed=seed),
-    ),
-    (
-        'ALS (SGD-style objective)',
-        lambda seed: MatrixFactorizationALSSGDObjective(seed=seed),
-    ),
+    )
 )
 
 
@@ -106,8 +96,8 @@ def _fit_and_score(factory, train, val, train_val, test, k, seed):
     final_model.fit(train_val, n_epochs=best_epoch, patience=None)
     runtime = perf_counter() - t0
 
-    scores = final_model.predict()
-    recall, ndcg = ranking_metrics(scores, train_val, test, k=k)
+    scores = lambda start, end: final_model.predict(start, end)
+    recall, ndcg = ranking_metrics(scores, train_val, test, k=k, batch_size = 5)
     return {
         'recall': recall,
         'ndcg': ndcg,
@@ -294,8 +284,6 @@ def summarize(results, k=10):
 def parse_args():
     parser = argparse.ArgumentParser(description='K-fold evaluation of every recommender, plus figures.')
     parser.add_argument('--folds', type=int, default=5, help='number of cross-validation folds')
-    parser.add_argument('--include-sampled', action='store_true',
-                        help='include the sampled-loss SGD in the figures and animate it')
     parser.add_argument('--skip-gifs', action='store_true', help='do not regenerate the training animations')
     parser.add_argument('--no-plots', action='store_true', help='only print metrics; save no figures')
     return parser.parse_args()
@@ -313,12 +301,12 @@ def main():
     summarize(results)
     summarize_efficiency(results, baseline_times)
 
-    if not args.no_plots:
-        generate_all(
-            matrix, user_to_idx, results, histories, rec_stats,
-            include_sampled=args.include_sampled, gifs=not args.skip_gifs,
-            n_folds=args.folds, seed=seed,
-        )
+    # if not args.no_plots:
+    #     generate_all(
+    #         matrix, user_to_idx, results, histories, rec_stats,
+    #         include_sampled=False, gifs=not args.skip_gifs,
+    #         n_folds=args.folds, seed=seed,
+    #     )
 
 
 if __name__ == '__main__':
