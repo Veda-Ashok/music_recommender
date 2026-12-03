@@ -301,12 +301,11 @@ def main():
     summarize(results)
     summarize_efficiency(results, baseline_times)
 
-    # if not args.no_plots:
-    #     generate_all(
-    #         matrix, user_to_idx, results, histories, rec_stats,
-    #         include_sampled=False, gifs=not args.skip_gifs,
-    #         n_folds=args.folds, seed=seed,
-    #     )
+    if not args.no_plots:
+        generate_all(
+            matrix, user_to_idx, results, histories, rec_stats,
+            gifs=False, n_folds=args.folds, seed=seed,
+        )
 
 
 if __name__ == '__main__':
