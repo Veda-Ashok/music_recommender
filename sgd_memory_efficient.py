@@ -80,7 +80,7 @@ def implicit_loss(user_factors, track_factors, confidence, reg, users = None, gr
 # paper's loss was added; 'paper' needs a far smaller learning rate since each step sums over a whole user's row
 LOSS_DEFAULTS = {
     'paper': {'n_factors': 8, 'learning_rate': 0.001, 'lr_decay': 1.0, 'reg': 30.0,
-              'n_epochs': 300, 'patience': None, 'progress_every': 1}
+              'n_epochs': 75, 'patience': None, 'progress_every': 1}
 }
 
 

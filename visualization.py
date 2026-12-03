@@ -38,12 +38,14 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, MaxNLocator, NullFormatter, PercentFormatter
 from pathlib import Path
+import csv
 
 from utils.evaluation_utils import kfold_splits, split_holdout
 
 DATA_ROOT = Path(__file__).resolve().parent
-RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'Lastfm_data.csv'
+RAW_DATA_PATH = DATA_ROOT / 'data' / 'raw' / 'userid-timestamp-artid-artname-traid-traname.tsv'
 FIGURES_PATH = DATA_ROOT / 'figures' / '1k'
+COLS = ['userid', 'timestamp', 'artid', 'artname', 'traid', 'traname']
 
 SAMPLED_SGD = 'SGD MF (sampled loss)'
 SGD_STYLE_ALS = 'ALS (SGD-style objective)'
@@ -147,13 +149,20 @@ def plot_dataset_overview(plays, matrix, user_names):
     # (a) plays per user
     ax = axes[0, 0]
     ax.barh(range(len(order)), per_user_plays[order], color = blue, height = 0.7)
-    for y, u in enumerate(order):
-        ax.text(per_user_plays[u], y, f"  {per_user_plays[u]:,.0f} plays · {per_user_tracks[u]:,} tracks",
-                va = 'center', fontsize = 8, color = TEXT_SECONDARY)
+    if len(order) <= 40:
+        for y, u in enumerate(order):
+            ax.text(
+                per_user_plays[u],
+                y,
+                f"  {per_user_plays[u]:,.0f} plays · {per_user_tracks[u]:,} tracks",
+                va='center',
+                fontsize=8,
+                color=TEXT_SECONDARY,
+            )
     ax.set_yticks(range(len(order)), [user_names[u] for u in order])
     ax.set_xlim(0, per_user_plays.max() * 1.6)
     ax.grid(axis = 'y', visible = False)
-    ax.set_xlabel('Total plays in January 2021')
+    ax.set_xlabel('Total plays')
     ax.set_title(f'Activity varies {per_user_plays.max() / per_user_plays.min():.0f}x between users', loc = 'left')
 
     # (b) popularity long tail
@@ -193,17 +202,12 @@ def plot_dataset_overview(plays, matrix, user_names):
     # (e) time of week
     ax = axes[1, 1]
     # parsed with the standard library: pandas' datetime parsing segfaulted here on Python 3.14 + pandas 3.0
-    weekday_of = {}
-    for date in plays['Date'].dropna().unique():
-        try:
-            weekday_of[date] = datetime.strptime(date.strip(), '%d %b %Y').weekday()
-        except ValueError:
-            pass
-    days = plays['Date'].map(weekday_of)
-    hours = pd.to_numeric(plays['Time'].str.strip().str.split(':').str[0], errors = 'coerce')
-    valid = days.notna() & hours.between(0, 23)
+    dt = pd.to_datetime(plays['timestamp'], utc=True, errors='coerce')
+    valid = dt.notna()
+    days = dt.loc[valid].dt.dayofweek.to_numpy(dtype=int)
+    hours = dt.loc[valid].dt.hour.to_numpy(dtype=int)
     grid = np.zeros((7, 24))
-    np.add.at(grid, (days[valid].to_numpy(dtype = int), hours[valid].to_numpy(dtype = int)), 1)
+    np.add.at(grid, (days, hours), 1)
     image = ax.imshow(grid, aspect = 'auto', cmap = SEQUENTIAL)
     ax.set_yticks(range(7), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
     ax.set_xticks(range(0, 24, 3))
@@ -238,7 +242,8 @@ def plot_merged_titles(plays, n = 15):
     """ Titles shared by the most artists; keying on title alone would merge these into one track. """
 
     from visualize import plot_merged_titles as merged_titles
-    return merged_titles(plays, n)
+    adapted = plays.rename(columns={'traname': 'Track', 'artname': 'Artist'})
+    return merged_titles(adapted, n)
 
 
 def plot_confidence_weighting(matrix, alpha = 1.0, epsilon = 1.0):
@@ -292,9 +297,16 @@ def plot_evaluation_splits(matrix, user_names, n_folds = 5, seed = 42):
             edgecolor = SURFACE, linewidth = 2, label = 'Scored in a test fold')
     ax.barh(users, dropped[order], left = scored[order], color = NEUTRAL, height = 0.7, edgecolor = SURFACE,
             linewidth = 2, label = 'Dropped: track has no training plays')
-    for y, u in enumerate(order):
-        ax.text(total[u], y, f'  {dropped[u] / total[u]:.0%} dropped', va = 'center', fontsize = 8,
-                color = TEXT_SECONDARY)
+    if len(order) <= 40:
+        for y, u in enumerate(order):
+            ax.text(
+                total[u],
+                y,
+                f'  {dropped[u] / total[u]:.0%} dropped',
+                va='center',
+                fontsize=8,
+                color=TEXT_SECONDARY,
+            )
     ax.set_yticks(users, [user_names[u] for u in order])
     ax.set_xlim(0, total.max() * 1.18)
     ax.grid(axis = 'y', visible = False)
@@ -509,7 +521,7 @@ def plot_per_user(rec_stats, matrix, user_names, include_sampled = False):
     order = np.argsort(-tracks)
     values = np.array([np.nanmean([fold['ndcg'][:, 9] for fold in rec_stats[m]], axis = 0)[order] for m in methods])
 
-    fig, ax = plt.subplots(figsize = (1.1 * len(order) + 3, 0.5 * len(methods) + 2.4))
+    fig, ax = plt.subplots(figsize = (min(28, 0.25 * len(order) + 4), 0.5 * len(methods) + 2.4))
     image = _heatmap(ax, values, methods, [f'{user_names[u]}\n{tracks[u]:,} tr.' for u in order])
     ax.tick_params(axis = 'x', labelsize = 8)
     fig.colorbar(image, ax = ax, label = 'Test NDCG@10')
@@ -625,7 +637,7 @@ def save_gifs(matrix, include_sampled = False, fps = 6, dpi = 80):
 
     from matplotlib.animation import PillowWriter
     import visualize
-    from sgd import MatrixFactorizationSGD
+    from sgd_memory_efficient import MatrixFactorizationSGD
 
     jobs = [
         ('sgd_training.gif', lambda: visualize.animate_sgd_training(*visualize.record_sgd_training(matrix))),
@@ -672,23 +684,35 @@ def generate_all(matrix, user_to_idx, results, histories, rec_stats, include_sam
 
     builders = {
         'confidence_weighting.png': lambda: plot_confidence_weighting(matrix),
-        'evaluation_splits.png': lambda: plot_evaluation_splits(matrix, user_names, n_folds, seed),
         'loss_curves.png': lambda: plot_loss_curves(histories, include_sampled),
         'training_curves.png': lambda: plot_training_curves(histories, include_sampled),
         'model_comparison.png': lambda: plot_model_comparison(results, include_sampled),
         'fold_heatmap.png': lambda: plot_fold_heatmap(results, include_sampled),
         'metrics_at_k.png': lambda: plot_metrics_at_k(rec_stats, include_sampled),
-        'per_user_ndcg.png': lambda: plot_per_user(rec_stats, matrix, user_names, include_sampled),
         'efficiency.png': lambda: plot_efficiency(results, histories, include_sampled),
         'popularity_bias.png': lambda: plot_popularity_bias(rec_stats, include_sampled),
         'recommendation_overlap.png': lambda: plot_recommendation_overlap(rec_stats, include_sampled),
     }
-    if RAW_DATA_PATH.exists():
-        plays = pd.read_csv(RAW_DATA_PATH)
-        builders['dataset_overview.png'] = lambda: plot_dataset_overview(plays, matrix, user_names)
-        builders['merged_titles.png'] = lambda: plot_merged_titles(plays)
-    else:
-        print(f'Skipping raw-data figures: {RAW_DATA_PATH} not found')
+
+    # builders = {
+    #     'confidence_weighting.png': lambda: plot_confidence_weighting(matrix),
+    #     'evaluation_splits.png': lambda: plot_evaluation_splits(matrix, user_names, n_folds, seed),
+    #     'loss_curves.png': lambda: plot_loss_curves(histories, include_sampled),
+    #     'training_curves.png': lambda: plot_training_curves(histories, include_sampled),
+    #     'model_comparison.png': lambda: plot_model_comparison(results, include_sampled),
+    #     'fold_heatmap.png': lambda: plot_fold_heatmap(results, include_sampled),
+    #     'metrics_at_k.png': lambda: plot_metrics_at_k(rec_stats, include_sampled),
+    #     'per_user_ndcg.png': lambda: plot_per_user(rec_stats, matrix, user_names, include_sampled),
+    #     'efficiency.png': lambda: plot_efficiency(results, histories, include_sampled),
+    #     'popularity_bias.png': lambda: plot_popularity_bias(rec_stats, include_sampled),
+    #     'recommendation_overlap.png': lambda: plot_recommendation_overlap(rec_stats, include_sampled),
+    # }
+    # if RAW_DATA_PATH.exists():
+    #     plays = pd.read_csv(RAW_DATA_PATH, sep='\t', names=COLS, header=None, quoting=csv.QUOTE_NONE, dtype=str)
+    #     builders['dataset_overview.png'] = lambda: plot_dataset_overview(plays, matrix, user_names)
+    #     builders['merged_titles.png'] = lambda: plot_merged_titles(plays)
+    # else:
+    #     print(f'Skipping raw-data figures: {RAW_DATA_PATH} not found')
 
     for name, build in builders.items():
         fig = build()
