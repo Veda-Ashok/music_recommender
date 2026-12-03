@@ -304,7 +304,7 @@ def main():
     # if not args.no_plots:
     #     generate_all(
     #         matrix, user_to_idx, results, histories, rec_stats,
-    #         include_sampled=args.include_sampled, gifs=not args.skip_gifs,
+    #         include_sampled=False, gifs=not args.skip_gifs,
     #         n_folds=args.folds, seed=seed,
     #     )
 
