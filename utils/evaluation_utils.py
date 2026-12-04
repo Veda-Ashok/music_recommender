@@ -76,7 +76,7 @@ def popularity_scores(train):
 
     return np.asarray(train.sum(axis = 0)).ravel() # every user willl have the same scores for popularity. just retrun the scores once
 
-def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42):
+def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42, knn_k = 10):
     """ Construcs score matrices for all users for each baseline. """
 
     m, n = matrix.shape
@@ -94,7 +94,7 @@ def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42):
         knn_scores = np.empty((end - start, n))
         for user_idx in range(start, end):
             user = user_ids[user_idx]
-            _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = binary)
+            _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = knn_k, binary = binary)
             knn_scores[user_idx - start] = knn
         return knn_scores
 

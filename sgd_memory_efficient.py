@@ -175,7 +175,7 @@ class MatrixFactorizationSGD:
         return self.loss()
 
     def fit(self, train, n_epochs = None, val = None, k = 10, patience = 'default', on_progress = None,
-            progress_every = None):
+            progress_every = None, verbose = True):
         """
         Train on a sparse user-track matrix, recording val Recall@k and NDCG@k per epoch if a val matrix is given.
         With patience set, stop once val NDCG@k hasn't improved for that many epochs and keep the best epoch. By
@@ -214,13 +214,13 @@ class MatrixFactorizationSGD:
 
             if val is None:
                 self.history.append({'epoch': epoch + 1, 'loss': loss})
-                if (epoch + 1) % print_every == 0:
+                if verbose and (epoch + 1) % print_every == 0:
                     print(f"Epoch {epoch + 1}: loss {loss:.4g}")
                 continue
 
             recall, ndcg = ranking_metrics(lambda start, end: self.predict(start, end), train, val, k, batch_size = 5)
             self.history.append({'epoch': epoch + 1, 'loss': loss, 'val_recall': recall, 'val_ndcg': ndcg})
-            if (epoch + 1) % print_every == 0:
+            if verbose and (epoch + 1) % print_every == 0:
                 print(f"Epoch {epoch + 1}: loss {loss:.4g}, val Recall@{k} {recall:.4f}, val NDCG@{k} {ndcg:.4f}")
 
             if patience is None:
