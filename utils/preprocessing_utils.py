@@ -24,9 +24,9 @@ def aggregate_user_play_counts(plays: pd.DataFrame) -> pd.DataFrame:
 
 def construct_matrix(play_counts):
     """ Build the sparse user-track matrix. """
-    users = play_counts['Username'].unique()
+    users = sorted(play_counts['Username'].unique())
     track_keys = pd.MultiIndex.from_frame(play_counts[['Artist', 'Track']])
-    tracks = track_keys.unique()
+    tracks = sorted(track_keys.unique())
     m = len(users)
     n = len(tracks)
 
@@ -34,10 +34,11 @@ def construct_matrix(play_counts):
     track_to_idx = {track: i for i, track in enumerate(tracks)}
 
 
-    rows = play_counts['Username'].map(user_to_idx).to_numpy()
-    cols = track_keys.map(track_to_idx).to_numpy()
+    rows = play_counts['Username'].map(user_to_idx).to_numpy(dtype = np.int32)
+    cols = track_keys.map(track_to_idx).to_numpy(dtype = np.int32)
     entries = play_counts['play_count'].to_numpy(dtype = np.float32)
 
     matrix = coo_matrix((entries, (rows, cols)), shape = (m, n), dtype = np.float32).tocsr()
+    matrix.eliminate_zeros() # saves memory
 
     return matrix, user_to_idx, track_to_idx

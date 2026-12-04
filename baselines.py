@@ -1,13 +1,15 @@
 """
 This module defines some basic baselines for the recommendation system.
 """
+import json
 import numpy as np
 import pandas as pd
 from pathlib import Path
+from scipy.sparse import load_npz
 from utils.preprocessing_utils import aggregate_user_play_counts, construct_matrix
 
 DATA_ROOT = Path(__file__).resolve().parent
-PROCESSED_DATA_PATH = DATA_ROOT / 'data' / 'processed' / 'agg_play_counts.csv'
+PROCESSED_DATA_PATH = DATA_ROOT / 'data' / 'processed' / '1k'
 
 def recommend_most_played(matrix, user_to_idx, track_to_idx, user_id, n = 10):
     """ Basic recommender using songs with most plays. """
@@ -23,7 +25,12 @@ def recommend_most_played(matrix, user_to_idx, track_to_idx, user_id, n = 10):
     played_songs = matrix[user_idx].indices
     scores = total_per_track.copy()
     scores[played_songs] = -np.inf
-    recommendation_idxs = np.argsort(scores)[::-1][:n]
+    num_recommendations = min(n, np.count_nonzero(np.isfinite(scores))) 
+    if num_recommendations == 0:
+        return [], scores
+
+    recommendation_idxs = np.argpartition(scores, -num_recommendations)[-num_recommendations:]
+    recommendation_idxs = recommendation_idxs[np.argsort(scores[recommendation_idxs])[::-1]]
     idx_to_track = {idx: track for track, idx in track_to_idx.items()}
 
     recommendations = []
@@ -49,7 +56,12 @@ def recommend_random(matrix, user_to_idx, track_to_idx, user_id, n = 10, seed = 
 
     played_songs = matrix[user_idx].indices
     scores[played_songs] = -np.inf
-    recommendation_idxs = np.argsort(scores)[::-1][:n]
+    num_recommendations = min(n, np.count_nonzero(np.isfinite(scores))) 
+    if num_recommendations == 0:
+        return [], scores
+
+    recommendation_idxs = np.argpartition(scores, -num_recommendations)[-num_recommendations:]
+    recommendation_idxs = recommendation_idxs[np.argsort(scores[recommendation_idxs])[::-1]]
     idx_to_track = {idx: track for track, idx in track_to_idx.items()}
 
     recommendations = []
@@ -81,7 +93,7 @@ def compute_user_similarity(matrix, user_idx):
 
     return similarity_scores
 
-def find_k_nearest_neighbors(similarity_scores, user_id, k = 10):
+def find_k_nearest_neighbors(similarity_scores, k = 10):
     """ KNN based on user similarities. """
 
     if k < 1:
@@ -126,11 +138,10 @@ def recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n 
     if binary:
         usr_trk_mat.data[:] = 1.0
 
-
     user_idx = user_to_idx[user_id]
 
     similarity_scores = compute_user_similarity(usr_trk_mat, user_idx)
-    neighbor_idxs = find_k_nearest_neighbors(similarity_scores, user_idx, k)
+    neighbor_idxs = find_k_nearest_neighbors(similarity_scores, k)
 
     if len(neighbor_idxs) == 0:
         scores = np.zeros(matrix.shape[1])
@@ -140,28 +151,44 @@ def recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n 
 
     played_songs = usr_trk_mat[user_idx].indices
     rec_scores[played_songs] = -np.inf
+    
 
-    recommendation_idxs = np.argsort(rec_scores)[::-1][:n]
+    num_recommendations = min(n, np.count_nonzero(np.isfinite(rec_scores))) 
+    if num_recommendations == 0:
+        return [], rec_scores
 
-    scores = rec_scores.copy()
+    recommendation_idxs = np.argpartition(rec_scores, -num_recommendations)[-num_recommendations:]
+    recommendation_idxs = recommendation_idxs[np.argsort(rec_scores[recommendation_idxs])[::-1]]
+    # recommendation_idxs = np.argsort(rec_scores)[::-1][:n]
 
-    idx_to_track = {idx: track for track, idx in track_to_idx.items()}
+    # scores = rec_scores.copy()
+
+    idx_to_track = [None] * len(track_to_idx)
+    for track, idx in track_to_idx.items():
+        idx_to_track[idx] = track
 
     recommendations = []
     for i in recommendation_idxs:
         recommendations.append(idx_to_track[i]) # allow for zero-score tracks to be recommended?
 
-    return recommendations, scores
+    return recommendations, rec_scores
 
 def main():
-    play_counts = pd.read_csv(PROCESSED_DATA_PATH)
-    matrix, user_to_idx, track_to_idx = construct_matrix(play_counts)
+    matrix = load_npz(PROCESSED_DATA_PATH / 'user_track_matrix.npz')
+    with open(PROCESSED_DATA_PATH / 'user_to_idx.json') as f:
+        user_to_idx = json.load(f)
+    with open(PROCESSED_DATA_PATH / 'track_to_idx.json') as f:
+        tracks = json.load(f)
+    track_to_idx = {(track['artist'], track['track']): track['idx'] for track in tracks}
 
-    most_played, mp_scores = recommend_most_played( matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5) # chose a user_id for now
-    random_recs, rand_scores = recommend_random( matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, seed = 42)
-    neighbor_based_recs, knn_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = False)
-    neighbor_based_bin_recs, knn_bin_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, 'Babs_05', n = 5, k = 3, binary = True)
+    user_id = next(iter(user_to_idx))
+
+    most_played, mp_scores = recommend_most_played( matrix, user_to_idx, track_to_idx, user_id, n = 5) # chose a user_id for now
+    random_recs, rand_scores = recommend_random( matrix, user_to_idx, track_to_idx, user_id, n = 5, seed = 42)
+    neighbor_based_recs, knn_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n = 5, k = 3, binary = False)
+    neighbor_based_bin_recs, knn_bin_scores = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user_id, n = 5, k = 3, binary = True)
     
+    print(f'USER: {user_id}')
     print(f'\n{"=" * 55}')
     print(f'{"=" * 55}')
 

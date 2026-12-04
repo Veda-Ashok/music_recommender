@@ -4,8 +4,14 @@ from scipy.sparse import csr_matrix, coo_matrix
 from utils.preprocessing_utils import construct_matrix
 from baselines import recommend_most_played, recommend_random, recommend_by_similar_listener
 
-def _split_entries(coo, is_holdout, shape):
+def _split_entries(coo, csr, is_holdout, shape):
     """ Split a COO matrix's entries into (train, holdout), dropping holdout tracks that have no training plays. """
+
+    is_holdout = is_holdout.copy()
+    for user in range(shape[0]):
+        start, end = csr.indptr[user], csr.indptr[user + 1]
+        if start < end and np.all(is_holdout[start:end]): # ensure every user has at least one training interaction
+            is_holdout[start] = False
 
     train = csr_matrix((coo.data[~is_holdout], (coo.row[~is_holdout], coo.col[~is_holdout])), shape = shape)
 
@@ -20,10 +26,19 @@ def _split_entries(coo, is_holdout, shape):
 def split_holdout(matrix, holdout_frac = 0.2, seed = 0):
     """ Hold out a random fraction of the played entries, returning (train, holdout) sparse matrices. """
 
+    if not 0 < holdout_frac < 1:
+        raise ValueError('Holdout fraction must be between 0 and 1...')
     rng = np.random.default_rng(seed)
-    coo = matrix.tocoo()
+    csr = matrix.tocsr(copy = True)
+    csr.sum_duplicates() # combine play counts for same song by same user
+    csr.eliminate_zeros()
+    csr.sort_indices()
 
-    return _split_entries(coo, rng.random(coo.nnz) < holdout_frac, matrix.shape)
+    coo = csr.tocoo()
+
+    is_holdout = rng.random(coo.nnz) < holdout_frac
+
+    return _split_entries(coo, csr, is_holdout, csr.shape)
 
 
 def kfold_splits(matrix, n_folds = 5, seed = 0):
@@ -32,129 +47,137 @@ def kfold_splits(matrix, n_folds = 5, seed = 0):
     and each user's tracks are spread evenly across the folds, so every user has about 1 / n_folds of them held out.
     """
 
+    if n_folds < 2:
+        raise ValueError('Number of folds must be at least 2...')
+
     rng = np.random.default_rng(seed)
-    csr = matrix.tocsr()
+    csr = matrix.tocsr(copy = True)
+    csr.sum_duplicates() # combine play counts for same song by same user
+    csr.eliminate_zeros()
     csr.sort_indices()
+
     coo = csr.tocoo() # entries grouped by user, in CSR order
 
-    folds = np.empty(coo.nnz, dtype = int)
+    folds = np.zeros(coo.nnz, dtype = int)
     for user in range(csr.shape[0]):
-        start, end = csr.indptr[user], csr.indptr[user + 1]
+        start, end = csr.indptr[user], csr.indptr[user + 1] # find where user's interactions begin and end
         num_items = end - start
-        if num_items == 0: # in case a user has no tracks
+        if num_items < 2: # in case a user has no tracks
             continue 
         # shuffle the user's tracks and deal them out round robin, starting at a random fold so remainders even out
         folds[start:end] = (rng.permutation(np.arange(num_items)) + rng.integers(n_folds)) % n_folds
 
     for fold in range(n_folds):
-        yield _split_entries(coo, folds == fold, matrix.shape)
+        yield _split_entries(coo, csr, folds == fold, matrix.shape)
 
 
 def popularity_scores(train):
     """ Score every track by its total plays, which is the most-played baseline for all users. """
 
-    totals = np.asarray(train.sum(axis = 0)).ravel()
+    return np.asarray(train.sum(axis = 0)).ravel() # every user willl have the same scores for popularity. just retrun the scores once
 
-    return np.tile(totals, (train.shape[0], 1))
-
-def generate_split(play_counts, test_size = 0.2, seed = 42):
-    """ SPlit wach user's playcounts into train and test sets. """
-
-    rng = np.random.default_rng(seed)
-
-    train_split = []
-    test_split = []
-
-    for user, group in play_counts.groupby('Username'):
-        if len(group) < 2: # if a user have less than 2 songs
-            train_split.append(group)
-            continue
-        
-        num_test_points = max(1, int(np.ceil(len(group) * test_size)))
-        num_test_points = min(num_test_points, len(group) - 1)
-
-        test_idxs = rng.choice(group.index.to_numpy(), size = num_test_points, replace = False)
-
-        test_split.append(group.loc[test_idxs])
-        train_split.append(group.drop(test_idxs))
-
-    train_data = pd.concat(train_split).reset_index(drop = True)
-
-    if test_split:
-        test_data = pd.concat(test_split).reset_index(drop = True)
-    else:
-        test_data = pd.DataFrame(columns = play_counts.columns) # empty df
-    
-    tracks_in_train = pd.MultiIndex.from_frame(train_data[['Artist', 'Track']]).unique() # unique teacks in training
-    tracks_in_test = pd.MultiIndex.from_frame(test_data[['Artist', 'Track']])
-
-    test_data = test_data.loc[tracks_in_test.isin(tracks_in_train)].reset_index(drop = True)
-
-    train_matrix, user_to_idx, track_to_idx = construct_matrix(train_data)
-    rows = test_data['Username'].map(user_to_idx).to_numpy()
-    track_keys = pd.MultiIndex.from_frame(test_data[['Artist', 'Track']])
-    cols = track_keys.map(track_to_idx).to_numpy()
-    entries = test_data['play_count'].to_numpy(dtype = np.float32)
-
-    holdout_mat = coo_matrix(
-        (entries, (rows, cols)),
-        shape = train_matrix.shape,
-        dtype = np.float32
-    ).tocsr()
-        
-    return train_matrix, holdout_mat, user_to_idx, track_to_idx # this got a little messy. Might want to clean this up to not need both the dataframe and the matrix
-
-def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42):
+def get_baseline_scores(matrix, user_to_idx, track_to_idx, seed = 42, knn_k = 10):
     """ Construcs score matrices for all users for each baseline. """
 
-    n, m = matrix.shape
+    m, n = matrix.shape
     pop_scores = popularity_scores(matrix)
-    random_scores = np.zeros((n, m))
-    knn_scores = np.zeros((n, m))
-    knn_bin_scores = np.zeros((n, m))
+    
+    def random_batch(start, end):
+        random_scores = np.empty((end-start, n))
+        for user_idx in range(start, end):
+            user = user_ids[user_idx]
+            _, rand_scores = recommend_random(matrix, user_to_idx, track_to_idx, user, seed = seed + user_idx) # add i for each user's rec to be random, but also reproducible
+            random_scores[user_idx - start] = rand_scores
+        return random_scores
+    
+    def knn_batch(start, end, binary = False):
+        knn_scores = np.empty((end - start, n))
+        for user_idx in range(start, end):
+            user = user_ids[user_idx]
+            _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = knn_k, binary = binary)
+            knn_scores[user_idx - start] = knn
+        return knn_scores
 
-    users = sorted(user_to_idx, key = user_to_idx.get)
+    user_ids = [None] * m
 
-    for user in users:
-        i = user_to_idx[user]
-        
-        _, rand_scores = recommend_random(matrix, user_to_idx, track_to_idx, user, seed = seed + i) # add i for each user's rec to be random, but also reproducible
-        random_scores[i] = rand_scores
-
-        _, knn = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = False)
-        knn_scores[i] = knn
-
-        _, knn_bin = recommend_by_similar_listener(matrix, user_to_idx, track_to_idx, user, k = 10, binary = True)
-        knn_bin_scores[i] = knn_bin
-
+    for user, i in user_to_idx.items():
+        user_ids[i] = user
+    
     return{
         'Most Played' : pop_scores,
-        'Random' : random_scores,
-        'KNN' : knn_scores,
-        'KNN Binary' : knn_bin_scores
+        'Random' : random_batch,
+        'KNN' : lambda start, end: knn_batch(start, end, binary = False),
+        'KNN Binary' : lambda start, end: knn_batch(start, end, binary = True)
     }
 
 
-def ranking_metrics(scores, train, holdout, k = 10):
+def ranking_metrics(scores, train, holdout, k = 10, batch_size = 5):
     """ Mean Recall@k and NDCG@k over users, never recommending tracks already seen in train. """
+
+    if k < 1:
+        raise ValueError('k must be positive...')
+    
+    if batch_size < 1:
+        raise ValueError("Batch size must be positive...")
+
+    m, n = train.shape
+
+    if holdout.shape != train.shape:
+        raise ValueError("train and holdout must have the same shape...")
+
+    if not callable(scores):
+        scores = np.asarray(scores)
+
+        if scores.ndim == 1 and scores.shape[0] != n: # most played
+            raise ValueError('1D scores must have one score per track...')
+        if scores.ndim == 2 and scores.shape != (m, n):
+            raise ValueError('2D scores must have shape (users, tracks)...')
+        if scores.ndim not in (1, 2):
+            raise ValueError('Scores must be 1D, 2D or callable...')
 
     recalls, ndcgs = [], []
     discounts = 1 / np.log2(np.arange(2, k + 2))
 
-    for user in range(train.shape[0]):
-        relevant = holdout[user].indices
-        if len(relevant) == 0:
-            continue
+    for start in range(0, m, batch_size):
+        end = min(start + batch_size, m)
 
-        user_scores = scores[user].copy()
-        user_scores[train[user].indices] = -np.inf
-        top_k = np.argpartition(-user_scores, k)[:k]
-        top_k = top_k[np.argsort(-user_scores[top_k])]
+        if callable(scores):
+            batch_scores = scores(start, end)
+        
+        elif scores.ndim == 1:
+            batch_scores = np.broadcast_to(scores, (end - start, n))
+        
+        else:
+            batch_scores = scores[start:end]
+        
+        for offset, user in enumerate(range(start, end)):
+            relevant = holdout[user].indices
 
-        hits = np.isin(top_k, relevant)
-        ideal = discounts[:min(k, len(relevant))].sum()
-        # recalls.append(hits.sum() / min(k, len(relevant))) # should this actually just be / len(relevant)?
-        recalls.append(hits.sum() / len(relevant)) # should this actually just be / len(relevant)?
-        ndcgs.append((hits * discounts).sum() / ideal)
+            if len(relevant) == 0:
+                continue
+            
+            user_scores = np.asarray(batch_scores[offset], dtype = np.float64).copy()
+            user_scores[train[user].indices] = -np.inf
+            candidates = np.flatnonzero(np.isfinite(user_scores))
 
+            if len(candidates) == 0:
+                continue
+            
+            num_recommendations = min(k, len(candidates))
+
+            candidate_scores = user_scores[candidates]
+            top_k = np.argpartition(-candidate_scores, num_recommendations - 1)[:num_recommendations]
+            top_k = candidates[top_k]
+            top_k = top_k[np.argsort(-user_scores[top_k])]
+
+            hits = np.isin(top_k, relevant)
+            ideal = discounts[:min(k, len(relevant))].sum()
+            recalls.append(hits.sum() / len(relevant))
+
+            actual = (hits * discounts[:num_recommendations]).sum()
+            ndcgs.append(actual / ideal)
+
+    if not recalls:
+        return 0.0, 0.0
+        
     return float(np.mean(recalls)), float(np.mean(ndcgs))
