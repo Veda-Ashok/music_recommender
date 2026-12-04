@@ -36,11 +36,11 @@ TRACK_IDX_PATH = PROCESSED_DIR / 'track_to_idx.json'
 MF_MODELS = (
     (
         'SGD MF (paper loss)',
-        lambda seed: MatrixFactorizationSGD(loss='paper', seed=seed),
+        lambda seed: MatrixFactorizationSGD(loss='paper', alpha=40, learning_rate=0.001, seed=seed),
     ),
     (
         'HKV ALS',
-        lambda seed: MatrixFactorizationALSHKV(seed=seed),
+        lambda seed: MatrixFactorizationALSHKV(alpha=5,seed=seed),
     )
 )
 
