@@ -6,11 +6,11 @@ The system currently measures user preference based on play counts. Our final st
 
 ### Data
 
-The current implementation uses the Last.fm (1K) dataset. The raw data provides the datetime that a specific user listened to a song. We preprocess this data to find the total number of times a user listened to a song.
+The main dataset is the full [Last.fm 1K dataset](https://zenodo.org/records/6090214): every scrobble from 992 users, with a timestamp per listen. We preprocess it into the total number of times each user played each track. After cleaning, the matrix is 992 users × 1,498,705 tracks with 4,611,744 nonzero entries. Earlier experiments used an 11-user sample from Kaggle; those results are kept below for reference.
 
-The preproceeing pipeline currently:
+The preprocessing pipeline (`data_prep_1k.py`):
 
-1. Loads the raw Last.fm data CSV
+1. Loads the raw Last.fm 1K TSV
 2. Cleans the data by removing any entries with missing usernames or track names
 3. Aggregates each valid entry into total play counts of a song by each user
 4. Builds a sparse user-track matrix with each entry being the play count for that track by that user
@@ -46,15 +46,16 @@ source <VENV_NAME>/bin/activate
 pip3 install -r requirements.txt
 ```
 
-3. Download the Last.fm dataset and move to data/raw/
+3. Download the Last.fm 1K dataset from Zenodo: https://zenodo.org/records/6090214
 
-Downlaod: https://www.kaggle.com/datasets/harshal19t/lastfm-dataset/data
+Extract the archive and move `userid-timestamp-artid-artname-traid-traname.tsv` into `data/raw/`.
 
+(The earlier 11-user sample is on Kaggle: https://www.kaggle.com/datasets/harshal19t/lastfm-dataset/data. Prepare it with `data_prep_kaggle.py`.)
 
-4. Run the data preparation pipeline:
+4. Run the data preparation pipeline. It writes the matrix and index maps to `data/processed/1k/`:
 
 ```
-python3 data_prep.py
+python3 data_prep_1k.py
 ```
 
 5. Run the baseline recommender. This currently calles the most-played baseline.
@@ -85,13 +86,61 @@ Summing all 11 x 76k terms one at a time is wasteful, so `implicit_loss` uses th
 
 Defaults (f = 8, alpha = 1, lambda = 30, learning rate 0.001, 300 epochs) were chosen by mean validation NDCG@10 over 5 splits. The paper's linear confidence, c_ui = 1 + 40 plays, scored worse here. Unlike the paper, the model has no track bias.
 
+### Results on Last.fm 1K
+
+5-fold cross-validation on the full dataset (992 users, 1.5M tracks, 4.6M played entries), mean ± std over folds. Run on USC CARC with 16 cores; the full run took about 12.5 hours of model training (`python3 -u evaluation.py`). The run's log is `eval_20261203_1327.log`. SGD's budget is 75 epochs and ALS's is 15 sweeps; hyperparameters are set in `MF_MODELS` in `evaluation.py`.
+
+| Method | NDCG@10 | Recall@10 | Best step | Refit time (s) |
+| --- | --- | --- | --- | --- |
+| HKV ALS | **0.243 ± 0.005** | 0.0044 ± 0.0002 | 12.6 ± 3.4 | 360 ± 97 |
+| KNN Binary | 0.238 ± 0.004 | **0.0070 ± 0.0004** | — | — |
+| KNN | 0.227 ± 0.003 | 0.0048 ± 0.0002 | — | — |
+| SGD MF (paper loss) | 0.106 ± 0.014 | 0.0017 ± 0.0002 | 24.2 ± 0.8 | 1777 ± 61 |
+| Most Played | 0.073 ± 0.005 | 0.0012 ± 0.0002 | — | — |
+| Random | 0.0004 ± 0.0002 | 0.0000 ± 0.0000 | — | — |
+
+HKV ALS has the best NDCG@10, with KNN Binary close behind and ahead on Recall@10. Paper-loss SGD falls well short of ALS on this data: its validation NDCG peaks around epoch 24 and it never gets near ALS's loss within its budget.
+
+Runtime per step reverses compared with the 11-user sample:
+
+| Model | Budget | Converged step (1%) | Loss drop | Selection (s) | ms/step |
+| --- | --- | --- | --- | --- | --- |
+| SGD MF (paper loss) | 75 epochs | 73.0 ± 0.0 | 47.2% | 6254 ± 38 | 73,429 ± 295 |
+| HKV ALS | 15 sweeps | 7.6 ± 0.5 | 31.7% | 568 ± 2 | 28,580 ± 286 |
+
+Each SGD user step updates the entire track matrix Y, so an epoch costs about users × tracks × f. That is small with 11 users but large with 992 users and 1.5M tracks. ALS forms YᵀY once per half-sweep and then solves a small f × f system per user and per track, so its cost grows with users + tracks plus played entries.
+
+Figures from this run are in `figures/1k/`.
+
+Training loss on a log scale, the share of the budget used, and estimated cumulative FLOPs. ALS converges in under 10 sweeps with about 20 billion FLOPs. SGD uses roughly 10⁴ billion and is still falling at the end of its budget. The two runs use different confidence alpha, so their absolute losses are not directly comparable:
+
+![Loss curves (1K)](figures/1k/loss_curves.png)
+
+![Training curves (1K)](figures/1k/training_curves.png)
+
+![Model comparison (1K)](figures/1k/model_comparison.png)
+
+![Test NDCG@10 by fold (1K)](figures/1k/fold_heatmap.png)
+
+![NDCG@k and Recall@k (1K)](figures/1k/metrics_at_k.png)
+
+![Refit time and best step (1K)](figures/1k/efficiency.png)
+
+SGD recommends the most popular tracks of any method (tracks with about 220 training listeners on average, against 26 for the tracks users actually went on to play) and covers only 478 distinct tracks. ALS covers 1,486 and the KNN variants several thousand:
+
+![Popularity bias (1K)](figures/1k/popularity_bias.png)
+
+![Overlap of top-10 lists (1K)](figures/1k/recommendation_overlap.png)
+
+![Confidence weighting (1K)](figures/1k/confidence_weighting.png)
+
 ### Evaluation
 
-We evaluate with 5-fold cross-validation (`kfold_splits`) in `evaluation.py`, using the same play-count matrix as `sgd.py` and the ALS scripts (`user_track_matrix.npz`). Each user's played tracks are shuffled and dealt evenly across 5 folds. Each fold is the test set once, while the model trains on the other 4, so every played entry is tested exactly once and every user has about 20% of their tracks held out each time. Within each round, 10% of the training entries are held out as validation. We pick the epoch or ALS sweep with the best validation NDCG@10, then refit that many steps on all non-test data. SGD is capped at 300 epochs and ALS at 15 sweeps (native budgets; an ALS sweep is not an SGD epoch). Preference is binary; confidence uses the paper's log form, `c_ui = 1 + alpha log(1 + plays / epsilon)`.
+We evaluate with 5-fold cross-validation (`kfold_splits`) in `evaluation.py`, using the same play-count matrix as `sgd.py` and the ALS scripts (`user_track_matrix.npz`). Each user's played tracks are shuffled and dealt evenly across 5 folds. Each fold is the test set once, while the model trains on the other 4, so every played entry is tested exactly once and every user has about 20% of their tracks held out each time. Within each round, 10% of the training entries are held out as validation. We pick the epoch or ALS sweep with the best validation NDCG@10, then refit that many steps on all non-test data. SGD is capped at 75 epochs (300 in the 11-user runs) and ALS at 15 sweeps (native budgets; an ALS sweep is not an SGD epoch). Preference is binary; confidence uses the paper's log form, `c_ui = 1 + alpha log(1 + plays / epsilon)`.
 
 Recall@k is hits / (held-out tracks for that user). NDCG@10 is the primary ranking metric. Held-out tracks with no training plays are excluded, since no collaborative method can recommend them. Most of these are tracks only one user ever played, and they make up about 43% of entries.
 
-Mean ± std over 5 folds (`python3 evaluation.py`):
+Earlier results on the 11-user Kaggle sample, mean ± std over 5 folds:
 
 | Method | NDCG@10 | Best step | Refit time (s) |
 | --- | --- | --- | --- |
@@ -107,7 +156,7 @@ HKV ALS is the ALS solver of the same paper loss as `sgd.py`. It edges SGD on ND
 
 ### Visualization
 
-Every run of `evaluation.py` also regenerates the figures in `figures/` from that run's folds (`visualization.py`). The sampled-loss SGD is still trained and summarized, but it is left out of the figures unless asked for:
+Every run of `evaluation.py` also regenerates the figures in `figures/1k/` from that run's folds (`visualization.py`). The sampled-loss SGD is still trained and summarized, but it is left out of the figures unless asked for:
 
 ```
 python3 evaluation.py                    # metrics, all figures, and the training GIFs
@@ -116,7 +165,9 @@ python3 evaluation.py --skip-gifs        # skip the animations, which retrain SG
 python3 evaluation.py --no-plots         # metrics only
 ```
 
-A full run takes about 9 minutes, most of it the 5-fold training. Training figures use the training split of all 5 folds (thin lines are folds, bold lines the mean). Test figures use every fold.
+On the 11-user sample a full run took about 9 minutes; on the full 1K dataset it takes about 12.5 hours. Training figures use the training split of all 5 folds (thin lines are folds, bold lines the mean). Test figures use every fold.
+
+The figures below, directly in `figures/`, are from the earlier 11-user Kaggle sample.
 
 #### Data
 
