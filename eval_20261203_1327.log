@@ -1,0 +1,292 @@
+Matrix shape: (992, 1498705); nonzeros: 4611744
+
+Fold 1/5
+SGD MF (paper loss)
+Epoch 10: loss 1.677e+08, val Recall@10 0.0001, val NDCG@10 0.0001
+Epoch 20: loss 1.629e+08, val Recall@10 0.0016, val NDCG@10 0.0387
+Epoch 30: loss 1.193e+08, val Recall@10 0.0013, val NDCG@10 0.0268
+Epoch 40: loss 1.02e+08, val Recall@10 0.0012, val NDCG@10 0.0182
+Epoch 50: loss 9.699e+07, val Recall@10 0.0014, val NDCG@10 0.0234
+Epoch 60: loss 9.398e+07, val Recall@10 0.0015, val NDCG@10 0.0274
+Epoch 70: loss 9.085e+07, val Recall@10 0.0014, val NDCG@10 0.0286
+Epoch 1: loss 1.864e+08
+Epoch 2: loss 1.864e+08
+Epoch 3: loss 1.864e+08
+Epoch 4: loss 1.864e+08
+Epoch 5: loss 1.864e+08
+Epoch 6: loss 1.864e+08
+Epoch 7: loss 1.864e+08
+Epoch 8: loss 1.863e+08
+Epoch 9: loss 1.863e+08
+Epoch 10: loss 1.863e+08
+Epoch 11: loss 1.862e+08
+Epoch 12: loss 1.861e+08
+Epoch 13: loss 1.86e+08
+Epoch 14: loss 1.858e+08
+Epoch 15: loss 1.853e+08
+Epoch 16: loss 1.846e+08
+Epoch 17: loss 1.834e+08
+Epoch 18: loss 1.815e+08
+Epoch 19: loss 1.785e+08
+Epoch 20: loss 1.741e+08
+Epoch 21: loss 1.684e+08
+Epoch 22: loss 1.618e+08
+Epoch 23: loss 1.55e+08
+Epoch 24: loss 1.484e+08
+Epoch 25: loss 1.425e+08
+SGD MF (paper loss): NDCG@10 0.1087, Recall@10 0.0019
+  Runtime:     selection run 6227.39s (75 steps, with val scoring), refit 1840.39s (25 steps), 73615.4 ms/step
+  Convergence: loss 1.678e+08 -> 8.908e+07 (-46.9%), within 1% of final by step 73/75, best val NDCG@10 0.0407 at step 25
+HKV ALS
+Epoch 10: loss 16326094.3, val Recall@10 0.0040, val NDCG@10 0.0835
+Epoch 10: loss 17803285.3
+HKV ALS: NDCG@10 0.2457, Recall@10 0.0046
+  Runtime:     selection run 568.24s (15 steps, with val scoring), refit 423.83s (15 steps), 28255.3 ms/step
+  Convergence: loss 2.381e+07 -> 1.625e+07 (-31.7%), within 1% of final by step 8/15, best val NDCG@10 0.0848 at step 15
+Baselines: scored all 4 for every user in 0.01s
+Most Played: NDCG@10 0.0804, Recall@10 0.0013
+Random: NDCG@10 0.0003, Recall@10 0.0000
+KNN: NDCG@10 0.2269, Recall@10 0.0047
+KNN Binary: NDCG@10 0.2414, Recall@10 0.0070
+
+Fold 2/5
+SGD MF (paper loss)
+Epoch 10: loss 1.678e+08, val Recall@10 0.0000, val NDCG@10 0.0006
+Epoch 20: loss 1.581e+08, val Recall@10 0.0015, val NDCG@10 0.0396
+Epoch 30: loss 1.147e+08, val Recall@10 0.0013, val NDCG@10 0.0260
+Epoch 40: loss 1.012e+08, val Recall@10 0.0011, val NDCG@10 0.0227
+Epoch 50: loss 9.698e+07, val Recall@10 0.0013, val NDCG@10 0.0311
+Epoch 60: loss 9.43e+07, val Recall@10 0.0014, val NDCG@10 0.0332
+Epoch 70: loss 9.122e+07, val Recall@10 0.0016, val NDCG@10 0.0343
+Epoch 1: loss 1.864e+08
+Epoch 2: loss 1.864e+08
+Epoch 3: loss 1.864e+08
+Epoch 4: loss 1.864e+08
+Epoch 5: loss 1.864e+08
+Epoch 6: loss 1.864e+08
+Epoch 7: loss 1.863e+08
+Epoch 8: loss 1.863e+08
+Epoch 9: loss 1.863e+08
+Epoch 10: loss 1.862e+08
+Epoch 11: loss 1.861e+08
+Epoch 12: loss 1.859e+08
+Epoch 13: loss 1.856e+08
+Epoch 14: loss 1.85e+08
+Epoch 15: loss 1.841e+08
+Epoch 16: loss 1.826e+08
+Epoch 17: loss 1.801e+08
+Epoch 18: loss 1.765e+08
+Epoch 19: loss 1.714e+08
+Epoch 20: loss 1.653e+08
+Epoch 21: loss 1.585e+08
+Epoch 22: loss 1.519e+08
+Epoch 23: loss 1.457e+08
+Epoch 24: loss 1.401e+08
+Epoch 25: loss 1.351e+08
+SGD MF (paper loss): NDCG@10 0.0814, Recall@10 0.0013
+  Runtime:     selection run 6259.04s (75 steps, with val scoring), refit 1824.79s (25 steps), 72991.7 ms/step
+  Convergence: loss 1.679e+08 -> 8.943e+07 (-46.7%), within 1% of final by step 73/75, best val NDCG@10 0.0423 at step 25
+HKV ALS
+Epoch 10: loss 16297137.9, val Recall@10 0.0041, val NDCG@10 0.0854
+Epoch 10: loss 17785275.8
+HKV ALS: NDCG@10 0.2376, Recall@10 0.0042
+  Runtime:     selection run 570.68s (15 steps, with val scoring), refit 435.44s (15 steps), 29029.3 ms/step
+  Convergence: loss 2.381e+07 -> 1.625e+07 (-31.7%), within 1% of final by step 7/15, best val NDCG@10 0.0878 at step 15
+Baselines: scored all 4 for every user in 0.01s
+Most Played: NDCG@10 0.0758, Recall@10 0.0013
+Random: NDCG@10 0.0003, Recall@10 0.0000
+KNN: NDCG@10 0.2300, Recall@10 0.0050
+KNN Binary: NDCG@10 0.2410, Recall@10 0.0074
+
+Fold 3/5
+SGD MF (paper loss)
+Epoch 10: loss 1.677e+08, val Recall@10 0.0000, val NDCG@10 0.0001
+Epoch 20: loss 1.641e+08, val Recall@10 0.0013, val NDCG@10 0.0384
+Epoch 30: loss 1.218e+08, val Recall@10 0.0014, val NDCG@10 0.0317
+Epoch 40: loss 1.027e+08, val Recall@10 0.0012, val NDCG@10 0.0212
+Epoch 50: loss 9.713e+07, val Recall@10 0.0015, val NDCG@10 0.0295
+Epoch 60: loss 9.391e+07, val Recall@10 0.0017, val NDCG@10 0.0357
+Epoch 70: loss 9.058e+07, val Recall@10 0.0017, val NDCG@10 0.0375
+Epoch 1: loss 1.864e+08
+Epoch 2: loss 1.864e+08
+Epoch 3: loss 1.864e+08
+Epoch 4: loss 1.864e+08
+Epoch 5: loss 1.864e+08
+Epoch 6: loss 1.864e+08
+Epoch 7: loss 1.864e+08
+Epoch 8: loss 1.864e+08
+Epoch 9: loss 1.864e+08
+Epoch 10: loss 1.863e+08
+Epoch 11: loss 1.863e+08
+Epoch 12: loss 1.862e+08
+Epoch 13: loss 1.861e+08
+Epoch 14: loss 1.859e+08
+Epoch 15: loss 1.856e+08
+Epoch 16: loss 1.851e+08
+Epoch 17: loss 1.841e+08
+Epoch 18: loss 1.826e+08
+Epoch 19: loss 1.802e+08
+Epoch 20: loss 1.766e+08
+Epoch 21: loss 1.716e+08
+Epoch 22: loss 1.655e+08
+Epoch 23: loss 1.589e+08
+Epoch 24: loss 1.522e+08
+SGD MF (paper loss): NDCG@10 0.1128, Recall@10 0.0018
+  Runtime:     selection run 6318.21s (75 steps, with val scoring), refit 1766.13s (24 steps), 73588.9 ms/step
+  Convergence: loss 1.678e+08 -> 8.871e+07 (-47.1%), within 1% of final by step 73/75, best val NDCG@10 0.0450 at step 24
+HKV ALS
+Epoch 10: loss 16331178.3, val Recall@10 0.0036, val NDCG@10 0.0868
+Epoch 10: loss 17809562.9
+HKV ALS: NDCG@10 0.2374, Recall@10 0.0042
+  Runtime:     selection run 568.78s (15 steps, with val scoring), refit 286.31s (10 steps), 28630.9 ms/step
+  Convergence: loss 2.381e+07 -> 1.626e+07 (-31.7%), within 1% of final by step 8/15, best val NDCG@10 0.0868 at step 10
+Baselines: scored all 4 for every user in 0.01s
+Most Played: NDCG@10 0.0677, Recall@10 0.0010
+Random: NDCG@10 0.0006, Recall@10 0.0000
+KNN: NDCG@10 0.2298, Recall@10 0.0044
+KNN Binary: NDCG@10 0.2393, Recall@10 0.0071
+
+Fold 4/5
+SGD MF (paper loss)
+Epoch 10: loss 1.677e+08, val Recall@10 0.0000, val NDCG@10 0.0004
+Epoch 20: loss 1.625e+08, val Recall@10 0.0015, val NDCG@10 0.0375
+Epoch 30: loss 1.195e+08, val Recall@10 0.0012, val NDCG@10 0.0279
+Epoch 40: loss 1.023e+08, val Recall@10 0.0010, val NDCG@10 0.0219
+Epoch 50: loss 9.731e+07, val Recall@10 0.0013, val NDCG@10 0.0285
+Epoch 60: loss 9.429e+07, val Recall@10 0.0014, val NDCG@10 0.0298
+Epoch 70: loss 9.089e+07, val Recall@10 0.0016, val NDCG@10 0.0333
+Epoch 1: loss 1.864e+08
+Epoch 2: loss 1.864e+08
+Epoch 3: loss 1.864e+08
+Epoch 4: loss 1.864e+08
+Epoch 5: loss 1.864e+08
+Epoch 6: loss 1.864e+08
+Epoch 7: loss 1.864e+08
+Epoch 8: loss 1.864e+08
+Epoch 9: loss 1.863e+08
+Epoch 10: loss 1.863e+08
+Epoch 11: loss 1.862e+08
+Epoch 12: loss 1.862e+08
+Epoch 13: loss 1.86e+08
+Epoch 14: loss 1.857e+08
+Epoch 15: loss 1.852e+08
+Epoch 16: loss 1.845e+08
+Epoch 17: loss 1.831e+08
+Epoch 18: loss 1.81e+08
+Epoch 19: loss 1.778e+08
+Epoch 20: loss 1.732e+08
+Epoch 21: loss 1.674e+08
+Epoch 22: loss 1.608e+08
+Epoch 23: loss 1.542e+08
+SGD MF (paper loss): NDCG@10 0.1148, Recall@10 0.0017
+  Runtime:     selection run 6240.51s (75 steps, with val scoring), refit 1684.97s (23 steps), 73259.5 ms/step
+  Convergence: loss 1.678e+08 -> 8.895e+07 (-47.0%), within 1% of final by step 73/75, best val NDCG@10 0.0404 at step 23
+HKV ALS
+Epoch 10: loss 16325083.6, val Recall@10 0.0037, val NDCG@10 0.0811
+Epoch 10: loss 17809893.9
+HKV ALS: NDCG@10 0.2464, Recall@10 0.0045
+  Runtime:     selection run 566.69s (15 steps, with val scoring), refit 427.89s (15 steps), 28525.8 ms/step
+  Convergence: loss 2.381e+07 -> 1.626e+07 (-31.7%), within 1% of final by step 7/15, best val NDCG@10 0.0821 at step 15
+Baselines: scored all 4 for every user in 0.01s
+Most Played: NDCG@10 0.0694, Recall@10 0.0013
+Random: NDCG@10 0.0005, Recall@10 0.0000
+KNN: NDCG@10 0.2252, Recall@10 0.0050
+KNN Binary: NDCG@10 0.2374, Recall@10 0.0071
+
+Fold 5/5
+SGD MF (paper loss)
+Epoch 10: loss 1.678e+08, val Recall@10 0.0000, val NDCG@10 0.0006
+Epoch 20: loss 1.646e+08, val Recall@10 0.0014, val NDCG@10 0.0405
+Epoch 30: loss 1.229e+08, val Recall@10 0.0015, val NDCG@10 0.0343
+Epoch 40: loss 1.028e+08, val Recall@10 0.0014, val NDCG@10 0.0203
+Epoch 50: loss 9.679e+07, val Recall@10 0.0017, val NDCG@10 0.0288
+Epoch 60: loss 9.31e+07, val Recall@10 0.0019, val NDCG@10 0.0343
+Epoch 70: loss 8.924e+07, val Recall@10 0.0019, val NDCG@10 0.0377
+Epoch 1: loss 1.864e+08
+Epoch 2: loss 1.864e+08
+Epoch 3: loss 1.864e+08
+Epoch 4: loss 1.864e+08
+Epoch 5: loss 1.864e+08
+Epoch 6: loss 1.864e+08
+Epoch 7: loss 1.864e+08
+Epoch 8: loss 1.864e+08
+Epoch 9: loss 1.864e+08
+Epoch 10: loss 1.863e+08
+Epoch 11: loss 1.863e+08
+Epoch 12: loss 1.862e+08
+Epoch 13: loss 1.861e+08
+Epoch 14: loss 1.86e+08
+Epoch 15: loss 1.857e+08
+Epoch 16: loss 1.852e+08
+Epoch 17: loss 1.844e+08
+Epoch 18: loss 1.831e+08
+Epoch 19: loss 1.81e+08
+Epoch 20: loss 1.777e+08
+Epoch 21: loss 1.731e+08
+Epoch 22: loss 1.672e+08
+Epoch 23: loss 1.606e+08
+Epoch 24: loss 1.539e+08
+SGD MF (paper loss): NDCG@10 0.1144, Recall@10 0.0019
+  Runtime:     selection run 6227.27s (75 steps, with val scoring), refit 1768.54s (24 steps), 73689.3 ms/step
+  Convergence: loss 1.679e+08 -> 8.719e+07 (-48.1%), within 1% of final by step 73/75, best val NDCG@10 0.0449 at step 24
+HKV ALS
+Epoch 10: loss 16319684.3, val Recall@10 0.0038, val NDCG@10 0.0865
+HKV ALS: NDCG@10 0.2469, Recall@10 0.0044
+  Runtime:     selection run 564.74s (15 steps, with val scoring), refit 227.66s (8 steps), 28457.8 ms/step
+  Convergence: loss 2.382e+07 -> 1.625e+07 (-31.8%), within 1% of final by step 8/15, best val NDCG@10 0.0881 at step 8
+Baselines: scored all 4 for every user in 0.01s
+Most Played: NDCG@10 0.0726, Recall@10 0.0012
+Random: NDCG@10 0.0002, Recall@10 0.0000
+KNN: NDCG@10 0.2249, Recall@10 0.0046
+KNN Binary: NDCG@10 0.2322, Recall@10 0.0063
+
+5-FOLD SUMMARY (primary metric: NDCG@10, mean ± std, best first)
+┌─────────────────────┬─────────────────┬─────────────────┬────────────┬─────────────────┐
+│ Method              │ NDCG@10         │ Recall@10       │ Best step  │ Refit (s)       │
+├─────────────────────┼─────────────────┼─────────────────┼────────────┼─────────────────┤
+│ HKV ALS             │ 0.2428 ± 0.0049 │ 0.0044 ± 0.0002 │ 12.6 ± 3.4 │  360.23 ± 96.59 │
+│ KNN Binary          │ 0.2383 ± 0.0037 │ 0.0070 ± 0.0004 │          — │               — │
+│ KNN                 │ 0.2273 ± 0.0025 │ 0.0048 ± 0.0002 │          — │               — │
+│ SGD MF (paper loss) │ 0.1064 ± 0.0142 │ 0.0017 ± 0.0002 │ 24.2 ± 0.8 │ 1776.96 ± 61.16 │
+│ Most Played         │ 0.0732 ± 0.0051 │ 0.0012 ± 0.0002 │          — │               — │
+│ Random              │ 0.0004 ± 0.0002 │ 0.0000 ± 0.0000 │          — │               — │
+└─────────────────────┴─────────────────┴─────────────────┴────────────┴─────────────────┘
+
+RUNTIME AND CONVERGENCE PER FOLD
+┌─────────────────────┬──────┬────────┬────────────────┬───────────────┬────────────┬───────────┬─────────────┬───────────────┬───────────┬─────────┬─────────┐
+│ Model               │ Fold │ Budget │ Converged (1%) │ Best val step │ Start loss │ End loss  │ Loss drop % │ Selection (s) │ Refit (s) │ ms/step │ NDCG@10 │
+├─────────────────────┼──────┼────────┼────────────────┼───────────────┼────────────┼───────────┼─────────────┼───────────────┼───────────┼─────────┼─────────┤
+│ SGD MF (paper loss) │    1 │     75 │             73 │            25 │  1.678e+08 │ 8.908e+07 │        46.9 │       6227.39 │   1840.39 │ 73615.4 │   0.109 │
+│ SGD MF (paper loss) │    2 │     75 │             73 │            25 │  1.679e+08 │ 8.943e+07 │        46.7 │       6259.04 │   1824.79 │ 72991.7 │   0.081 │
+│ SGD MF (paper loss) │    3 │     75 │             73 │            24 │  1.678e+08 │ 8.871e+07 │        47.1 │       6318.21 │   1766.13 │ 73588.9 │   0.113 │
+│ SGD MF (paper loss) │    4 │     75 │             73 │            23 │  1.678e+08 │ 8.895e+07 │        47.0 │       6240.51 │   1684.97 │ 73259.5 │   0.115 │
+│ SGD MF (paper loss) │    5 │     75 │             73 │            24 │  1.679e+08 │ 8.719e+07 │        48.1 │       6227.27 │   1768.54 │ 73689.3 │   0.114 │
+│ HKV ALS             │    1 │     15 │              8 │            15 │  2.381e+07 │ 1.625e+07 │        31.7 │        568.24 │    423.83 │ 28255.3 │   0.246 │
+│ HKV ALS             │    2 │     15 │              7 │            15 │  2.381e+07 │ 1.625e+07 │        31.7 │        570.68 │    435.44 │ 29029.3 │   0.238 │
+│ HKV ALS             │    3 │     15 │              8 │            10 │  2.381e+07 │ 1.626e+07 │        31.7 │        568.78 │    286.31 │ 28630.9 │   0.237 │
+│ HKV ALS             │    4 │     15 │              7 │            15 │  2.381e+07 │ 1.626e+07 │        31.7 │        566.69 │    427.89 │ 28525.8 │   0.246 │
+│ HKV ALS             │    5 │     15 │              8 │             8 │  2.382e+07 │ 1.625e+07 │        31.8 │        564.74 │    227.66 │ 28457.8 │   0.247 │
+└─────────────────────┴──────┴────────┴────────────────┴───────────────┴────────────┴───────────┴─────────────┴───────────────┴───────────┴─────────┴─────────┘
+  Converged step: first step after which the training loss stays within 1% of its value at the end of the budget; "= budget" means it was still falling.
+  Selection: the full budget on train, scoring validation every step. Refit: best step count on train + val, no scoring. ms/step = refit time / refit steps.
+
+RUNTIME AND CONVERGENCE (mean ± std over 5 folds)
+┌────────────────────────────────┬────────┬─────────────────────┬───────────────┬─────────────┬─────────────────┬─────────────────┬─────────────────┬───────────────┐
+│ Model                          │ Budget │ Converged step (1%) │ Best val step │ Loss drop % │ Selection (s)   │ Refit (s)       │ ms/step         │ NDCG@10       │
+├────────────────────────────────┼────────┼─────────────────────┼───────────────┼─────────────┼─────────────────┼─────────────────┼─────────────────┼───────────────┤
+│ SGD MF (paper loss)            │     75 │          73.0 ± 0.0 │    24.2 ± 0.8 │  47.2 ± 0.5 │ 6254.49 ± 37.92 │ 1776.96 ± 61.16 │ 73428.9 ± 295.0 │ 0.106 ± 0.014 │
+│ HKV ALS                        │     15 │           7.6 ± 0.5 │    12.6 ± 3.4 │  31.7 ± 0.0 │   567.83 ± 2.24 │  360.23 ± 96.59 │ 28579.8 ± 286.3 │ 0.243 ± 0.005 │
+│ Baselines (all 4, no training) │      — │                   — │             — │           — │               — │     0.01 ± 0.00 │               — │             — │
+└────────────────────────────────┴────────┴─────────────────────┴───────────────┴─────────────┴─────────────────┴─────────────────┴─────────────────┴───────────────┘
+  Converged step: first step after which the training loss stays within 1% of its value at the end of the budget; "= budget" means it was still falling.
+  Selection: the full budget on train, scoring validation every step. Refit: best step count on train + val, no scoring. ms/step = refit time / refit steps.
+  Baselines row: seconds to score all four baselines for every user, per fold. Total MF training time over all folds: 44797.5s; baselines: 0.0s.
+Saved /scratch1/shreyasv/music_recommender/figures/1k/confidence_weighting.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/loss_curves.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/training_curves.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/model_comparison.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/fold_heatmap.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/metrics_at_k.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/efficiency.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/popularity_bias.png
+Saved /scratch1/shreyasv/music_recommender/figures/1k/recommendation_overlap.png
