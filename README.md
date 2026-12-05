@@ -88,51 +88,55 @@ Defaults (f = 8, alpha = 1, lambda = 30, learning rate 0.001, 300 epochs) were c
 
 ### Results on Last.fm 1K
 
-5-fold cross-validation on the full dataset (992 users, 1.5M tracks, 4.6M played entries), mean ± std over folds. Run on USC CARC with 16 cores; the full run took about 12.5 hours of model training (`python3 -u evaluation.py`). The run's log is `eval_20261203_1327.log`. SGD's budget is 75 epochs and ALS's is 15 sweeps; hyperparameters are set in `MF_MODELS` in `evaluation.py`.
+5-fold cross-validation on the full dataset (992 users, 1.5M tracks, 4.6M played entries) with the default model settings, mean ± std over folds (`python3 -u evaluation.py`). SGD's budget is 75 epochs and ALS's is 15 sweeps. The figures are in `figures/1k_final/`, and the numbers below are read from them.
 
-| Method | NDCG@10 | Recall@10 | Best step | Refit time (s) |
-| --- | --- | --- | --- | --- |
-| HKV ALS | **0.243 ± 0.005** | 0.0044 ± 0.0002 | 12.6 ± 3.4 | 360 ± 97 |
-| KNN Binary | 0.238 ± 0.004 | **0.0070 ± 0.0004** | — | — |
-| KNN | 0.227 ± 0.003 | 0.0048 ± 0.0002 | — | — |
-| SGD MF (paper loss) | 0.106 ± 0.014 | 0.0017 ± 0.0002 | 24.2 ± 0.8 | 1777 ± 61 |
-| Most Played | 0.073 ± 0.005 | 0.0012 ± 0.0002 | — | — |
-| Random | 0.0004 ± 0.0002 | 0.0000 ± 0.0000 | — | — |
+| Method | NDCG@10 | Recall@10 | Best step (mean / budget) |
+| --- | --- | --- | --- |
+| HKV ALS | **0.246 ± 0.002** | 0.004 | 13 / 15 |
+| SGD MF (paper loss) | 0.243 ± 0.003 | 0.004 | 60 / 75 |
+| KNN Binary | 0.238 ± 0.004 | **0.007** | — |
+| KNN | 0.227 ± 0.002 | 0.005 | — |
+| Most Played | 0.073 ± 0.005 | 0.001 | — |
+| Random | 0.000 | 0.000 | — |
 
-HKV ALS has the best NDCG@10, with KNN Binary close behind and ahead on Recall@10. Paper-loss SGD falls well short of ALS on this data: its validation NDCG peaks around epoch 24 and it never gets near ALS's loss within its budget.
+HKV ALS and paper-loss SGD minimize the same objective and end within 0.8% of each other's training loss, so their NDCG@10 is close. ALS edges ahead and refits roughly 20× faster. KNN Binary is just behind the factor models on NDCG@10 but has the best Recall@10. Every collaborative method beats the popularity baseline by more than 3×.
 
-Runtime per step reverses compared with the 11-user sample:
+Runtime per step reverses compared with the 11-user sample. From the earlier CARC run on the same data (`eval_20261203_1327.log`, 16 cores):
 
-| Model | Budget | Converged step (1%) | Loss drop | Selection (s) | ms/step |
-| --- | --- | --- | --- | --- | --- |
-| SGD MF (paper loss) | 75 epochs | 73.0 ± 0.0 | 47.2% | 6254 ± 38 | 73,429 ± 295 |
-| HKV ALS | 15 sweeps | 7.6 ± 0.5 | 31.7% | 568 ± 2 | 28,580 ± 286 |
+| Model | ms/step |
+| --- | --- |
+| SGD MF (paper loss) | 73,429 ± 295 |
+| HKV ALS | 28,580 ± 286 |
 
 Each SGD user step updates the entire track matrix Y, so an epoch costs about users × tracks × f. That is small with 11 users but large with 992 users and 1.5M tracks. ALS forms YᵀY once per half-sweep and then solves a small f × f system per user and per track, so its cost grows with users + tracks plus played entries.
 
-Figures from this run are in `figures/1k/`.
+Training loss on a log scale, the share of the budget used, and estimated cumulative FLOPs. ALS levels off within about 10 sweeps and 20 billion FLOPs. SGD's loss briefly rises over the first 3 epochs, then drops and flattens after about 20 epochs, using roughly 10⁴ billion FLOPs in all:
 
-Training loss on a log scale, the share of the budget used, and estimated cumulative FLOPs. ALS converges in under 10 sweeps with about 20 billion FLOPs. SGD uses roughly 10⁴ billion and is still falling at the end of its budget. The two runs use different confidence alpha, so their absolute losses are not directly comparable:
+![Loss curves (1K)](figures/1k_final/loss_curves.png)
 
-![Loss curves (1K)](figures/1k/loss_curves.png)
+Validation NDCG@10 and Recall@10 plateau after about 25 SGD epochs and 8 ALS sweeps. Dots mark each fold's best step:
 
-![Training curves (1K)](figures/1k/training_curves.png)
+![Training curves (1K)](figures/1k_final/training_curves.png)
 
-![Model comparison (1K)](figures/1k/model_comparison.png)
+![Model comparison (1K)](figures/1k_final/model_comparison.png)
 
-![Test NDCG@10 by fold (1K)](figures/1k/fold_heatmap.png)
+![Test NDCG@10 by fold (1K)](figures/1k_final/fold_heatmap.png)
 
-![NDCG@k and Recall@k (1K)](figures/1k/metrics_at_k.png)
+![NDCG@k and Recall@k (1K)](figures/1k_final/metrics_at_k.png)
 
-![Refit time and best step (1K)](figures/1k/efficiency.png)
+ALS matches SGD's accuracy at a fraction of the refit time. Both pick a best step late in their budget:
 
-SGD recommends the most popular tracks of any method (tracks with about 220 training listeners on average, against 26 for the tracks users actually went on to play) and covers only 478 distinct tracks. ALS covers 1,486 and the KNN variants several thousand:
+![Refit time and best step (1K)](figures/1k_final/efficiency.png)
 
-![Popularity bias (1K)](figures/1k/popularity_bias.png)
+Both factor models recommend popular tracks: their top-10 tracks have about 175–180 training listeners on average, against 26 for the tracks users actually went on to play. Each covers only about 720 distinct tracks across all users, while KNN Binary covers 3,570 and KNN 2,719:
 
-![Overlap of top-10 lists (1K)](figures/1k/recommendation_overlap.png)
+![Popularity bias (1K)](figures/1k_final/popularity_bias.png)
 
-![Confidence weighting (1K)](figures/1k/confidence_weighting.png)
+![Overlap of top-10 lists (1K)](figures/1k_final/recommendation_overlap.png)
+
+![Confidence weighting (1K)](figures/1k_final/confidence_weighting.png)
+
+An earlier run with tuned overrides (SGD alpha = 40, ALS alpha = 5) is in `figures/1k/`. ALS scored 0.243 there, but SGD dropped to 0.106, so the default settings are the ones reported above.
 
 ### Evaluation
 
